@@ -109,15 +109,13 @@ class ProductPageController extends Controller
 
                 'published_at' => $page->published_at,
 
-                'faq_products' => Faq::query()
-                    ->where('category', 'product')
-                    ->where('entry_type', 'product')
+                'faq_products' => Faq::forCategory('product')
                     ->orderBy('sort_order')
                     ->orderBy('id')
                     ->get([
                         'id',
-                        'material',
-                        'question_name',
+                        'product_key',
+                        'faq_name',
                         'is_active',
                     ])
                     ->map(
@@ -303,10 +301,8 @@ class ProductPageController extends Controller
             ->values();
 
         if ($selectedFaqProductIds->isNotEmpty()) {
-            $validFaqProductIds = Faq::query()
+            $validFaqProductIds = Faq::forCategory('product')
                 ->whereIn('id', $selectedFaqProductIds->all())
-                ->where('category', 'product')
-                ->where('entry_type', 'product')
                 ->pluck('id')
                 ->map(fn (mixed $id): int => (int) $id)
                 ->all();
@@ -677,6 +673,7 @@ class ProductPageController extends Controller
              */
             'product_header' => [
 
+                'title_appearance' => ($content['title_appearance'] ?? '') === 'compact_bar' ? 'compact_bar' : 'default',
                 'text_color' => $this->hexColorValue($content['text_color'] ?? null, '#000000'),
 
                 'title' => $this->stringValue(
@@ -710,7 +707,8 @@ class ProductPageController extends Controller
              */
             'product_gallery' => [
 
-                'columns' => in_array($content['columns'] ?? null, [3, '3'], true) ? 3 : 2,
+                'columns' => in_array($content['columns'] ?? null, [3, '3', 4, '4'], true) ? (int) $content['columns'] : 2,
+                'thumbnail_layout' => $this->enumValue($content['thumbnail_layout'] ?? null, ['in_column', 'full_width'], 'in_column'),
 
                 'images' => $this->stringArray(
                     $content['images']
@@ -780,6 +778,8 @@ class ProductPageController extends Controller
              */
             'heading' => \App\Support\HeadingContent::normalize($content),
 
+            'multi_photo' => $this->normalizeMultiPhoto($content),
+
             /*
              * Rich Text
              */
@@ -817,6 +817,17 @@ class ProductPageController extends Controller
                         'small',
                     ],
                     'normal'
+                ),
+
+                'text_appearance' => $this->enumValue(
+                    $content['text_appearance'] ?? null,
+                    ['plain', 'thought_bubble'],
+                    'plain'
+                ),
+
+                'bubble_color' => $this->hexColorValue(
+                    $content['bubble_color'] ?? null,
+                    '#fff2cc'
                 ),
 
             ],
@@ -985,6 +996,7 @@ class ProductPageController extends Controller
              * Flexible Custom Table V2
              */
             'custom_table' => array_merge(\App\Support\CustomTableBusinessDays::settings($content), [
+                'typography' => $this->enumValue($content['typography'] ?? null, ['default', 'quantity_price'], 'default'),
 
                 'title' => $this->stringValue(
                     $content['title']
@@ -1159,6 +1171,7 @@ class ProductPageController extends Controller
              * System Components
              */
             'usage_examples' => \App\Support\UsageExamplesContent::normalize($content),
+            'product_features' => \App\Support\ProductFeaturesContent::normalize($content),
             'product_catalog' => \App\Support\ProductCatalogContent::normalize($content),
             'custom_faq' => \App\Support\CustomFaqContent::normalize($content),
             'x_posts' => \App\Support\XPostsContent::normalize($content),
@@ -1534,6 +1547,13 @@ class ProductPageController extends Controller
 
                 }
 
+                $fontWeight = match ($cell['font_weight'] ?? null) {
+                    400, '400' => 400,
+                    600, '600' => 600,
+                    700, '700' => 700,
+                    default => !empty($cell['bold']) ? 700 : 400,
+                };
+
                 $cleanCells[] = [
 
                     'id' => $this->stringValue(
@@ -1543,12 +1563,21 @@ class ProductPageController extends Controller
                     ),
 
                     'business_days' => \App\Support\CustomTableBusinessDays::days($cell['business_days'] ?? null),
+                    'calculate_shipping_date' => (bool) ($cell['calculate_shipping_date'] ?? false),
+                    'price_rule_id' => filter_var($cell['price_rule_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null,
+                    'price_quantity' => filter_var($cell['price_quantity'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000000000]]) ?: null,
+                    'price_display_format' => match ($cell['price_display_format'] ?? null) {
+                        'unit_inline', 'unit_two_lines', 'total_and_unit' => $cell['price_display_format'],
+                        default => 'detailed',
+                    },
+                    'price_display_tax' => ($cell['price_display_tax'] ?? null) === 'without_tax' ? 'without_tax' : 'with_tax',
+                    'modal_image_url' => \App\Support\CustomTableCellImage::url($cell['modal_image_url'] ?? null),
+                    'modal_image_label' => \App\Support\CustomTableCellImage::label($cell['modal_image_label'] ?? null),
 
-                    'content' => $this->stringValue(
-                        $cell['content']
-                        ?? null,
-                        20000
-                    ),
+                    'content_format' => ($cell['content_format'] ?? null) === 'html' ? 'html' : 'plain',
+                    'content' => ($cell['content_format'] ?? null) === 'html'
+                        ? $this->sanitizeRichTextHtml($cell['content'] ?? null)
+                        : $this->stringValue($cell['content'] ?? null, 20000),
 
                     /*
                      * 0.5% steps
@@ -1611,11 +1640,9 @@ class ProductPageController extends Controller
 
                     ),
 
-                    'bold' => (bool)
-                        (
-                            $cell['bold']
-                            ?? false
-                        ),
+                    'font_size' => $this->integerValue($cell['font_size'] ?? null, 8, 72),
+                    'font_weight' => $fontWeight,
+                    'bold' => $fontWeight === 700,
 
                     'padding' => $this->integerValue(
                         $cell['padding']
@@ -2180,6 +2207,8 @@ class ProductPageController extends Controller
                 )
                     ?? 0,
 
+                'message' => $this->stringValue($schedule['message'] ?? null, 2000),
+
                 'background_color' => $this->hexColorValue($schedule['background_color'] ?? null, [
                     'blue' => '#bee0fa', 'pink' => '#f8cecc', 'cyan' => '#c5f1f1', 'orange' => '#ffe0b8', 'gray' => '#e5e5e5',
                 ][$schedule['theme'] ?? 'blue'] ?? '#bee0fa'),
@@ -2273,6 +2302,33 @@ class ProductPageController extends Controller
         )
             ? $value
             : $default;
+    }
+
+    private function normalizeMultiPhoto(array $content): array
+    {
+        $photos = [];
+        $entries = is_array($content['photos'] ?? null) ? $content['photos'] : [];
+        foreach ($entries as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+
+            $image = $this->stringValue($entry['image_url'] ?? $entry['url'] ?? null, 2000) ?? '';
+            $zoom = $this->stringValue($entry['zoom_url'] ?? $entry['original_url'] ?? null, 2000) ?? '';
+            if ($image !== '' || $zoom !== '') {
+                $photos[] = [
+                    'image_url' => $image,
+                    'zoom_url' => $zoom,
+                    'alt' => $this->stringValue($entry['alt'] ?? null, 500) ?? '',
+                ];
+            }
+        }
+
+        return [
+            'appearance' => $this->enumValue($content['appearance'] ?? null, ['grid', 'carousel'], 'grid'),
+            'caption' => $this->stringValue($content['caption'] ?? null, 2000) ?? '',
+            'photos' => $photos,
+        ];
     }
 
     private function hexColorValue(
@@ -2420,6 +2476,17 @@ class ProductPageController extends Controller
             'font',
             'a',
             'span',
+            'img',
+            'table',
+            'caption',
+            'colgroup',
+            'col',
+            'thead',
+            'tbody',
+            'tfoot',
+            'tr',
+            'th',
+            'td',
         ];
 
         $dangerousTags = [
@@ -2514,6 +2581,8 @@ class ProductPageController extends Controller
                     )
                     : null;
 
+            $backgroundColor = $this->richTextColorFromStyle($child->getAttribute('style'), ['background', 'background-color']);
+
             $alignment = preg_match('/(?:^|;)\s*text-align\s*:\s*(left|center|right)\s*(?:!important\s*)?(?:;|$)/i', $child->getAttribute('style'), $alignmentMatch)
                 ? strtolower($alignmentMatch[1]) : null;
 
@@ -2543,6 +2612,25 @@ class ProductPageController extends Controller
                 && $this->hasRichTextFileLinkClass(
                     $child->getAttribute('class')
                 );
+
+            $imageSource = $tag === 'img'
+                ? $this->normalizeRichTextImageSource($child->getAttribute('src'))
+                : null;
+            $imageAlt = $tag === 'img'
+                ? mb_substr(trim(strip_tags($child->getAttribute('alt'))), 0, 500)
+                : '';
+            $isRichTextImageRow = $tag === 'table'
+                && in_array(
+                    'rich-text-image-row',
+                    preg_split('/\s+/', trim($child->getAttribute('class'))) ?: [],
+                    true
+                );
+
+            if ($tag === 'img' && $imageSource === null) {
+                $parent->removeChild($child);
+
+                continue;
+            }
 
             if (
                 $tag === 'a'
@@ -2587,6 +2675,7 @@ class ProductPageController extends Controller
 
             $safeStyles = [];
             if ($styleColor !== null) $safeStyles[] = 'color:'.$styleColor;
+            if ($backgroundColor !== null) $safeStyles[] = 'background-color:'.$backgroundColor;
             if ($alignment !== null) $safeStyles[] = 'text-align:'.$alignment;
             if ($safeStyles !== []) $child->setAttribute('style', implode(';', $safeStyles));
 
@@ -2644,6 +2733,15 @@ class ProductPageController extends Controller
                 );
             }
 
+            if ($imageSource !== null) {
+                $child->setAttribute('src', $imageSource);
+                $child->setAttribute('alt', $imageAlt);
+            }
+
+            if ($isRichTextImageRow) {
+                $child->setAttribute('class', 'rich-text-image-row');
+            }
+
             $this->sanitizeRichTextChildren(
                 $child
             );
@@ -2651,19 +2749,42 @@ class ProductPageController extends Controller
         }
     }
 
-    private function richTextColorFromStyle(string $style): ?string
+    private function richTextColorFromStyle(string $style, array $properties = ['color']): ?string
     {
+        $color = null;
         foreach (explode(';', $style) as $declaration) {
             [$property, $value] = array_pad(explode(':', $declaration, 2), 2, null);
 
-            if (strtolower(trim((string) $property)) !== 'color') {
+            if (! in_array(strtolower(trim($property)), $properties, true)) {
                 continue;
             }
 
-            return $this->normalizeRichTextColor($value);
+            $value = preg_replace('/\s*!important\s*$/i', '', (string) $value);
+            $color = $this->normalizeRichTextColor($value) ?? $color;
         }
 
-        return null;
+        return $color;
+    }
+
+    private function normalizeRichTextImageSource(string $value): ?string
+    {
+        $source = trim($value);
+
+        if ($source === '' || mb_strlen($source) > 2000) {
+            return null;
+        }
+
+        if (str_starts_with($source, '/') && ! str_starts_with($source, '//')) {
+            return $source;
+        }
+
+        if (filter_var($source, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+
+        $scheme = strtolower((string) parse_url($source, PHP_URL_SCHEME));
+
+        return in_array($scheme, ['http', 'https'], true) ? $source : null;
     }
 
     private function normalizeRichTextColor(mixed $value): ?string
@@ -2712,7 +2833,9 @@ class ProductPageController extends Controller
 
             $items[] = [
                 'image_url' => $url,
+                'zoom_url' => $this->stringValue($swatch['zoom_url'] ?? null, 2000),
                 'label' => $this->stringValue($swatch['label'] ?? null, 150),
+                'caption' => $this->stringValue($swatch['caption'] ?? null, 500),
                 'alt' => $this->stringValue($swatch['alt'] ?? null, 500),
             ];
         }

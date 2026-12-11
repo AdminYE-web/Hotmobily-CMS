@@ -161,6 +161,10 @@ Route::prefix('v1')->group(function () {
     |
     */
 
+    Route::get('/admin/products/import/preview-image', [\App\Http\Controllers\Api\V1\Admin\ProductUrlImportController::class, 'showPreviewImage'])
+        ->middleware(['signed', 'throttle:240,1'])
+        ->name('admin.products.import.preview-image');
+
     Route::middleware('auth:sanctum')
         ->group(function () {
 
@@ -265,10 +269,16 @@ Route::prefix('v1')->group(function () {
 
                     Route::apiResource('attachment-gallery-presets', \App\Http\Controllers\Api\V1\Admin\AttachmentGalleryPresetController::class)
                         ->parameters(['attachment-gallery-presets' => 'attachmentGalleryPreset']);
+                    Route::apiResource('usage-examples-presets', \App\Http\Controllers\Api\V1\Admin\UsageExamplesPresetController::class)
+                        ->parameters(['usage-examples-presets' => 'usageExamplesPreset']);
+                    Route::apiResource('button-group-presets', \App\Http\Controllers\Api\V1\Admin\ButtonGroupPresetController::class)
+                        ->parameters(['button-group-presets' => 'buttonGroupPreset']);
                     Route::apiResource('custom-table-presets', \App\Http\Controllers\Api\V1\Admin\CustomTablePresetController::class)
                         ->parameters(['custom-table-presets' => 'customTablePreset']);
                     Route::apiResource('heading-presets', \App\Http\Controllers\Api\V1\Admin\HeadingPresetController::class)
                         ->parameters(['heading-presets' => 'headingPreset']);
+                    Route::apiResource('option-card-grid-presets', \App\Http\Controllers\Api\V1\Admin\OptionCardGridPresetController::class)
+                        ->parameters(['option-card-grid-presets' => 'optionCardGridPreset']);
                     Route::apiResource('related-blogs-presets', \App\Http\Controllers\Api\V1\Admin\RelatedBlogsPresetController::class)
                         ->parameters(['related-blogs-presets' => 'relatedBlogsPreset']);
                     Route::apiResource('option-group-presets', \App\Http\Controllers\Api\V1\Admin\OptionGroupPresetController::class)
@@ -672,6 +682,14 @@ Route::delete(
                             'store'
                         ]
                     );
+
+                    Route::post('/products/import/preview', [\App\Http\Controllers\Api\V1\Admin\ProductUrlImportController::class, 'preview'])
+                        ->middleware('throttle:12,1');
+                    Route::post('/layout-assistant', \App\Http\Controllers\Api\V1\Admin\LayoutAssistantController::class)
+                        ->middleware('throttle:12,1');
+                    Route::post('/products/import/{token}', [\App\Http\Controllers\Api\V1\Admin\ProductUrlImportController::class, 'store'])
+                        ->whereUuid('token')
+                        ->middleware('throttle:12,1');
 
 
                     /*

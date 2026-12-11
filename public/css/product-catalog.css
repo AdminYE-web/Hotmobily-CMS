@@ -34,6 +34,14 @@
 .pc-badge { padding:0; background:#ff0; color:#111; }
 .product-catalog [hidden],.pc-editor [hidden] { display:none !important; }
 .pc-empty { padding:20px; text-align:center; color:#666; }
+.product-catalog--option-cards { font-size:16px; }
+.product-catalog--option-cards .pc-grid { gap:20px; }
+.product-catalog--option-cards .pc-card { border:0; padding:0; font-size:inherit; line-height:1.5; }
+.product-catalog--option-cards .pc-image-link { width:100%; padding:0; border:0; background:none; aspect-ratio:auto; cursor:zoom-in; }
+.product-catalog--option-cards .pc-photo { height:auto; }
+.product-catalog--option-cards .pc-title { margin:0; font-size:inherit; line-height:inherit; }
+.product-catalog--option-cards .pc-details p + p { margin-top:14px; }
+.product-catalog--option-cards .pc-details a { color:#00e; }
 .pc-editor { padding:15px; border:1px solid #d8dde2; border-radius:6px; background:#f8f9fa; }
 .pc-editor-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
 .pc-editor-item,.pc-editor-category { margin:12px 0; padding:12px; border:1px solid #ddd; border-radius:5px; background:#fff; }

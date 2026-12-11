@@ -1,0 +1,21 @@
+.admin-searchable-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 1020;
+}
+
+.admin-searchable-results {
+    max-height: 16rem;
+    overflow-y: auto;
+}
+
+.admin-searchable-results .dropdown-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.admin-searchable-picker > button > .text-truncate {
+    min-width: 0;
+}

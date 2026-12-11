@@ -44,15 +44,7 @@ class AttachmentGalleryPresetTest extends TestCase
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('faqs', function (Blueprint $table): void {
-            $table->id();
-            $table->string('material')->nullable();
-            $table->string('question_name')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('category')->nullable();
-            $table->string('entry_type')->nullable();
-            $table->integer('sort_order')->default(0);
-        });
+        $this->createLegacyFaqTables();
     }
 
     private function gallery(): array

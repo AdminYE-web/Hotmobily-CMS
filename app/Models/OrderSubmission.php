@@ -8,6 +8,7 @@ class OrderSubmission extends Model
 {
     protected $fillable = [
         'order_number',
+        'cart_reference',
         'product_id',
         'product_name',
         'product_slug',

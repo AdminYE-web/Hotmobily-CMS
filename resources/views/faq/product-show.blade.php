@@ -11,14 +11,14 @@
         $productFaqTitle = trim((string) ($productFaq?->question_name ?? ''));
 
         if ($productFaqTitle === '') {
-            $productFaqTitle = $product->name . 'について';
+            $productFaqTitle = $product ? $product->name . 'について' : '製品について';
         }
 
         $productPageUrl = trim((string) ($productFaq?->product_link ?? ''));
-        $defaultProductPageUrl = route(
+        $defaultProductPageUrl = $product ? route(
             'products.show',
             ['productPath' => $product->slug]
-        );
+        ) : '';
 
         $productPageScheme = strtolower((string) parse_url(
             $productPageUrl,
@@ -42,7 +42,7 @@
         $productPageText = trim((string) ($productFaq?->product_link_text ?? ''));
 
         if ($productPageText === '') {
-            $productPageText = $product->name . '商品ページ';
+            $productPageText = $product ? $product->name . '商品ページ' : '商品ページ';
         }
     @endphp
 
@@ -55,10 +55,9 @@
 
     <link
         rel="canonical"
-        href="{{ route(
-            'faq.product.show',
-            ['product' => $product->slug]
-        ) }}"
+        href="{{ request()->routeIs('faq.product.topic') || !$product
+            ? route('faq.product.topic', ['code' => $productFaq->product_key])
+            : route('faq.product.show', ['product' => $product->slug]) }}"
     >
 
     @include('partials.legacy-head-products')
@@ -247,12 +246,14 @@
         </div>
 
 
+        @if ($productPageUrl !== '')
         <a
             href="{{ $productPageUrl }}"
             class="faq-product-detail-product-link"
         >
             {{ $productPageText }}
         </a>
+        @endif
 
 
         @if ($faqs->count())
@@ -290,7 +291,7 @@
                             </span>
 
                             <div class="faq-product-detail-text faq-product-detail-answer-text">
-                                {!! $faq->answer !!}
+                                {!! $faq->formattedAnswer() !!}
                             </div>
 
                         </div>

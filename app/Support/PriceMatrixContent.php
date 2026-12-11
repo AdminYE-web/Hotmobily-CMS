@@ -14,6 +14,7 @@ class PriceMatrixContent
             'print_label' => '印刷面', 'table_title' => '数量・サイズ別価格表',
             'quantity_label' => '数量', 'actions_label' => 'Actions',
             'note' => '', 'empty_message' => 'この条件の価格情報はありません。',
+            'tax_display' => 'product',
             'deliveries' => [['id' => 'days10', 'label' => '10営業日'], ['id' => 'days6', 'label' => '6営業日']],
             'prints' => [['id' => 'single', 'label' => '片面印刷'], ['id' => 'double', 'label' => '両面印刷']],
             'sizes' => [['id' => 'size50', 'label' => '50×50mm以内'], ['id' => 'size75', 'label' => '75×75mm以内'], ['id' => 'size100', 'label' => '100×100mm以内']],
@@ -127,6 +128,7 @@ class PriceMatrixContent
         }
         $id = ['required', 'string', 'max:80', 'regex:/^[A-Za-z0-9_-]+$/', 'not_in:__proto__,constructor,prototype'];
         $rules += [
+            'tax_display' => ['required', 'in:product,with_tax,without_tax,both'],
             'description' => ['nullable', 'string', 'max:50000'],
             'description_format' => ['required', 'in:text,html'],
             'option_groups' => ['present', 'array', 'max:12'],
@@ -143,6 +145,8 @@ class PriceMatrixContent
             'variants' => ['present', 'array', 'max:500'],
             'variants.*.selections' => ['present', 'array', 'max:12'],
             'variants.*.selections.*' => ['required', 'string', 'max:80'],
+            'variants.*.price_rules' => ['sometimes', 'array', 'max:20'],
+            'variants.*.price_rules.*' => ['required', 'integer', 'min:1'],
             'variants.*.rows' => ['present', 'array', 'max:100'],
             'variants.*.rows.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
             'variants.*.rows.*.prices' => ['present', 'array', 'max:20'],
@@ -154,6 +158,7 @@ class PriceMatrixContent
             $clean[$field] = trim($data[$field] ?? '');
         }
         $clean['description_format'] = $data['description_format'];
+        $clean['tax_display'] = $data['tax_display'];
         if ($clean['description_format'] === 'html') {
             $clean['description'] = (new RichTextSanitizer)->sanitize($clean['description']);
         }
@@ -201,8 +206,46 @@ class PriceMatrixContent
                 }
                 $rows[] = ['quantity' => $quantity, 'prices' => $prices];
             }
-            $clean['variants'][] = ['selections' => $selections, 'rows' => $rows];
+            $priceRules = [];
+            foreach ($clean['sizes'] as $size) {
+                $id = $size['id'];
+                if (isset($variant['price_rules'][$id])) {
+                    $priceRules[$id] = (int) $variant['price_rules'][$id];
+                }
+            }
+            $clean['variants'][] = [
+                'selections' => $selections,
+                'rows' => $rows,
+                ...($priceRules !== [] ? ['price_rules' => $priceRules] : []),
+            ];
         }
         return $clean;
+    }
+
+    public static function forDisplay(array $input, array $pricing): array
+    {
+        $matrix = self::withGroups($input);
+        $taxDisplay = $matrix['tax_display'] === 'product' ? ($pricing['price_display_type'] ?? 'with_tax') : $matrix['tax_display'];
+        $priceField = $taxDisplay === 'without_tax' ? 'unit_price' : 'unit_price_with_tax';
+        $tiersByRule = array_column($pricing['product_rules'] ?? [], 'tiers', 'id');
+
+        foreach ($matrix['variants'] as &$variant) {
+            foreach ($variant['rows'] as &$row) {
+                foreach ($variant['price_rules'] ?? [] as $size => $ruleId) {
+                    $tier = CustomTablePrices::amountsForQuantity($tiersByRule[$ruleId] ?? [], (int) $row['quantity']);
+                    if ($taxDisplay === 'both' && ! isset($tier['max_quantity']) && isset($tier['unit_price_with_tax'], $tier['unit_price'])) {
+                        $row['prices'][$size] = CustomTablePrices::formatAmount((float) $tier['unit_price_with_tax'])."\n"
+                            .CustomTablePrices::formatAmount((float) $tier['unit_price']).'(税抜)';
+                        continue;
+                    }
+                    $value = isset($tier['max_quantity']) ? null : ($tier[$priceField] ?? null);
+                    $row['prices'][$size] = $value === null ? null : rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+                }
+            }
+            unset($row, $variant['price_rules']);
+        }
+        unset($variant);
+
+        return $matrix;
     }
 }

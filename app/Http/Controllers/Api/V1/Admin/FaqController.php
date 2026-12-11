@@ -4,158 +4,151 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Faq;
+use App\Models\FaqCategory;
+use App\Models\FaqDetail;
+use App\Support\RichTextSanitizer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class FaqController extends Controller
 {
-    /**
-     * FAQ List
-     */
     public function index(Request $request)
     {
-        $query = Faq::query();
-
-        if ($request->filled('category')) {
-            $query->where(
-                'category',
-                $request->string('category')
-            );
-        }
-
-        if ($request->filled('material')) {
-            $query->where(
-                'material',
-                $request->string('material')
-            );
-        }
-
-        $faqs = $query
-            ->orderBy('category')
-            ->orderBy('material')
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
+        $groups = Faq::with(['category', 'details' => fn ($query) => $query->ordered()])
+            ->when($request->filled('category'), fn ($query) => $query->forCategory((string) $request->string('category')))
+            ->when($request->filled('material'), fn ($query) => $query->where('product_key', $request->string('material')))
+            ->orderBy('category_id')->orderBy('product_key')->ordered()->get();
 
         return response()->json([
-            'data' => $faqs,
+            'data' => $groups->flatMap(fn (Faq $group) => [
+                $this->entry($group),
+                ...$group->details->map(fn (FaqDetail $detail) => $this->entry($group, $detail))->all(),
+            ])->values(),
         ]);
     }
 
-    /**
-     * Create a Product or FAQ entry
-     */
     public function store(Request $request)
     {
-        $data = $this->normalizeData(
-            $this->validateData($request)
-        );
-
-        $faq = Faq::create($data);
-
-        return response()->json([
-            'message' => $data['entry_type'] === 'product'
-                ? 'Product created successfully.'
-                : 'FAQ created successfully.',
-            'data' => $faq,
-        ], 201);
+        return response()->json(['data' => $this->save($this->validateData($request))], 201);
     }
 
-    /**
-     * Show FAQ
-     */
-    public function show(Faq $faq)
+    public function show(string $faq)
     {
-        return response()->json([
-            'data' => $faq,
-        ]);
+        $record = $this->findEntry($faq);
+
+        return response()->json(['data' => $record instanceof FaqDetail
+            ? $this->entry($record->faq, $record)
+            : $this->entry($record)]);
     }
 
-    /**
-     * Update FAQ
-     */
-    public function update(
-        Request $request,
-        Faq $faq
-    ) {
-        $data = $this->normalizeData(
-            $this->validateData($request)
-        );
-
-        $faq->update($data);
-
-        return response()->json([
-            'message' => $data['entry_type'] === 'product'
-                ? 'Product updated successfully.'
-                : 'FAQ updated successfully.',
-            'data' => $faq->fresh(),
-        ]);
-    }
-
-    /**
-     * Delete FAQ
-     */
-    public function destroy(Faq $faq)
+    public function update(Request $request, string $faq)
     {
-        $faq->delete();
-
-        return response()->json([
-            'message' => 'FAQ deleted successfully.',
-        ]);
+        return response()->json(['data' => $this->save($this->validateData($request), $this->findEntry($faq))]);
     }
 
-    /**
-     * Normalize Product and FAQ data before persistence.
-     */
-    private function normalizeData(array $data): array
+    public function destroy(string $faq)
     {
-        if ($data['entry_type'] === 'product') {
-            $data['product_id'] = null;
-            $data['question'] = '';
-            $data['answer'] = '';
+        DB::transaction(function () use ($faq): void {
+            $record = $this->findEntry($faq);
+            if ($record instanceof Faq) {
+                $record = Faq::lockForUpdate()->findOrFail($record->id);
+                if ($record->details()->exists()) {
+                    throw ValidationException::withMessages(['faq' => 'Remove or move the questions before deleting this FAQ group.']);
+                }
+            }
+            $record->delete();
+        });
 
-            if ($data['category'] !== 'product') {
-                $data['material'] = null;
-                $data['question_name'] = null;
-                $data['product_link'] = null;
-                $data['product_link_text'] = null;
+        return response()->json(['message' => 'FAQ entry deleted successfully.']);
+    }
+
+    private function findEntry(string $key): Faq|FaqDetail
+    {
+        if (preg_match('/^detail-(\d+)$/D', $key, $match)) {
+            return FaqDetail::whereHas('faq.category')->findOrFail($match[1]);
+        }
+        abort_unless(ctype_digit($key), 404);
+
+        return Faq::whereHas('category')->findOrFail($key);
+    }
+
+    private function save(array $data, Faq|FaqDetail|null $record = null): array
+    {
+        return DB::transaction(function () use ($data, $record): array {
+            $isGroup = $data['entry_type'] === 'product';
+            if ($record && $isGroup !== ($record instanceof Faq)) {
+                throw ValidationException::withMessages(['entry_type' => 'The entry type cannot be changed.']);
+            }
+            $category = FaqCategory::where('url', $data['category'].'.php')->first();
+            if (! $category) {
+                throw ValidationException::withMessages(['category' => 'Please select a valid FAQ category.']);
+            }
+            $isProduct = $data['category'] === 'product';
+            $state = ['sort_order' => $data['sort_order'] ?? 0, 'is_active' => $data['is_active']];
+
+            if ($isGroup) {
+                $group = $record ?? new Faq;
+                if ($group->exists && (int) $group->category_id !== (int) $category->id) {
+                    throw ValidationException::withMessages(['category' => 'The category of an existing FAQ group cannot be changed.']);
+                }
+                $group->fill($state + [
+                    'category_id' => $category->id,
+                    'faq_name' => $isProduct ? $data['question_name'] : $category->category_name,
+                    'product_key' => $isProduct ? $data['material'] : null,
+                    'product_link' => $isProduct ? ($data['product_link'] ?? null) : null,
+                    'product_link_text' => $isProduct ? ($data['product_link_text'] ?? null) : null,
+                ])->save();
+
+                return $this->entry($group);
             }
 
-            return $data;
-        }
-
-        if ($data['category'] === 'product') {
-            $product = ! empty($data['product_id'])
-                ? Faq::query()
-                    ->whereKey($data['product_id'])
-                    ->where('entry_type', 'product')
-                    ->where('category', 'product')
-                    ->first()
-                : null;
-
-            if (! $product) {
-                throw ValidationException::withMessages([
-                    'product_id' => 'Please select a valid Product.',
-                ]);
+            $groups = Faq::where('category_id', $category->id);
+            $groupId = $data['product_id'] ?? ($isProduct ? null : $record?->faq_id);
+            if ($groupId !== null) {
+                $groups->whereKey($groupId);
+                // A question moved to a shared category uses that category's existing group.
+                if (! $isProduct && ! $groups->exists()) {
+                    $groups = Faq::where('category_id', $category->id);
+                }
+            }
+            $group = $groups->ordered()->lockForUpdate()->first();
+            if (! $group) {
+                throw ValidationException::withMessages([$isProduct ? 'product_id' : 'category' => 'Please select a valid FAQ group.']);
             }
 
-            $data['material'] = $product->material;
-        } else {
-            $data['product_id'] = null;
-            $data['material'] = null;
-        }
+            $detail = $record ?? new FaqDetail;
+            $detail->fill($state + [
+                'faq_id' => $group->id,
+                'question' => $data['question'],
+                'answer' => app(RichTextSanitizer::class)->sanitize($data['answer']) ?? '',
+            ])->save();
 
-        $data['question_name'] = null;
-        $data['product_link'] = null;
-        $data['product_link_text'] = null;
-
-        return $data;
+            return $this->entry($group, $detail);
+        });
     }
 
-    /**
-     * Validation
-     */
+    private function entry(Faq $group, ?FaqDetail $detail = null): array
+    {
+        $record = $detail ?? $group;
+
+        return [
+            'id' => $detail ? 'detail-'.$detail->id : $group->id,
+            'entry_type' => $detail ? 'faq' : 'product',
+            'category' => $group->category->slug,
+            'product_id' => $detail ? $group->id : null,
+            'material' => $group->product_key,
+            'question_name' => $detail ? null : $group->faq_name,
+            'product_link' => $detail ? null : $group->product_link,
+            'product_link_text' => $detail ? null : $group->product_link_text,
+            'question' => $detail?->question,
+            'answer' => $detail?->answer,
+            'sort_order' => $record->sort_order,
+            'is_active' => $record->is_active,
+        ];
+    }
+
     private function validateData(
         Request $request
     ): array {
@@ -175,7 +168,7 @@ class FaqController extends Controller
             'product_id' => [
                 'nullable',
                 'integer',
-                'exists:faqs,id',
+                Rule::exists(Faq::class, 'id'),
                 Rule::requiredIf(
                     fn (): bool => $request->input('entry_type') === 'faq'
                         && $request->input('category') === 'product'
@@ -185,7 +178,7 @@ class FaqController extends Controller
             'material' => [
                 'nullable',
                 'string',
-                'max:100',
+                'max:50',
                 Rule::requiredIf(
                     fn (): bool => $request->input('entry_type') === 'product'
                         && $request->input('category') === 'product'
@@ -195,7 +188,7 @@ class FaqController extends Controller
             'question_name' => [
                 'nullable',
                 'string',
-                'max:500',
+                'max:100',
                 Rule::requiredIf(
                     fn (): bool => $request->input('entry_type') === 'product'
                         && $request->input('category') === 'product'
@@ -206,20 +199,12 @@ class FaqController extends Controller
                 'nullable',
                 'string',
                 'max:2000',
-                Rule::requiredIf(
-                    fn (): bool => $request->input('entry_type') === 'product'
-                        && $request->input('category') === 'product'
-                ),
             ],
 
             'product_link_text' => [
                 'nullable',
                 'string',
                 'max:500',
-                Rule::requiredIf(
-                    fn (): bool => $request->input('entry_type') === 'product'
-                        && $request->input('category') === 'product'
-                ),
             ],
 
             'question' => [

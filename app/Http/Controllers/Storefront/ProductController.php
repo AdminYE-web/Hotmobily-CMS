@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
 use App\Models\Faq;
+use App\Models\FaqDetail;
 use App\Models\OptionDependency;
 use App\Models\OptionPriceRule;
 use App\Models\OrderSubmission;
@@ -12,10 +13,13 @@ use App\Models\ProductDataPage;
 use App\Models\ProductCompleteSummaryCustomRow;
 use App\Models\ProductConfirmSummaryCustomRow;
 use App\Models\ProductPriceRule;
+use App\Models\ProductPriceRuleTier;
 use App\Models\ProductPdfSummaryCustomRow;
 use App\Models\Review;
+use App\Support\OrderSummaryFields;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -118,21 +122,23 @@ class ProductController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $product->load([
-            'layout',
-            'page',
-            'optionSteps',
-            'optionGroupAssignments.optionGroup.productOptions',
-            'optionGroupAssignments.items.productOption',
-        ]);
-        if (Schema::hasTable('product_pdf_summary_custom_rows')) {
-            $product->load('pdfSummaryCustomRows');
-        }
-        if (Schema::hasTable('product_confirm_summary_custom_rows')) {
-            $product->load('confirmSummaryCustomRows');
-        }
-        if (Schema::hasTable('product_complete_summary_custom_rows')) {
-            $product->load('completeSummaryCustomRows');
+        if ($product->exists) {
+            $product->load([
+                'layout',
+                'page',
+                'optionSteps',
+                'optionGroupAssignments.optionGroup.productOptions',
+                'optionGroupAssignments.items.productOption',
+            ]);
+            if (Schema::hasTable('product_pdf_summary_custom_rows')) {
+                $product->load('pdfSummaryCustomRows');
+            }
+            if (Schema::hasTable('product_confirm_summary_custom_rows')) {
+                $product->load('confirmSummaryCustomRows');
+            }
+            if (Schema::hasTable('product_complete_summary_custom_rows')) {
+                $product->load('completeSummaryCustomRows');
+            }
         }
 
         /*
@@ -141,7 +147,7 @@ class ProductController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        if (! $product->layout) {
+        if ($layoutSnapshot === null && ! $product->layout) {
 
             abort(404);
 
@@ -209,34 +215,13 @@ class ProductController extends Controller
         $faqData = [];
 
         if ($selectedFaqProductIds->isNotEmpty()) {
-            $faqProducts = Faq::query()
+            $faqProducts = Faq::forCategory('product')
                 ->whereIn('id', $selectedFaqProductIds->all())
-                ->where('category', 'product')
-                ->where('entry_type', 'product')
-                ->where('is_active', true)
-                ->get([
-                    'id',
-                    'material',
-                    'question_name',
-                ])
-                ->keyBy('id');
+                ->where('is_active', true)->get()->keyBy('id');
 
-            $productFaqItems = Faq::query()
-                ->whereIn('product_id', $faqProducts->keys()->all())
-                ->where('category', 'product')
-                ->where('entry_type', 'faq')
-                ->where('is_active', true)
-                ->whereNotNull('question')
-                ->where('question', '<>', '')
-                ->orderBy('sort_order')
-                ->orderBy('id')
-                ->get([
-                    'id',
-                    'product_id',
-                    'question',
-                    'answer',
-                ])
-                ->groupBy('product_id');
+            $productFaqItems = FaqDetail::visible()->ordered()
+                ->whereIn('faq_id', $faqProducts->keys()->all())
+                ->get()->groupBy('faq_id');
 
             foreach ($blocks as $blockId => $blockContent) {
                 if (! is_array($blockContent)) {
@@ -335,8 +320,8 @@ class ProductController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $orderSteps = $this->storefrontOrderSteps($product);
-        $orderPricing = $this->storefrontOrderPricing($product);
+        $orderSteps = $product->exists ? $this->storefrontOrderSteps($product) : [];
+        $orderPricing = $product->exists ? $this->storefrontOrderPricing($product) : [];
         $pdfSummaryCustomRows = $product->relationLoaded('pdfSummaryCustomRows')
             ? $product->pdfSummaryCustomRows
                 ->map(static fn (ProductPdfSummaryCustomRow $row): array => [
@@ -402,7 +387,7 @@ class ProductController extends Controller
 
                 'completeSummaryCustomRows' => $completeSummaryCustomRows,
 
-                'orderDependencies' => $this->storefrontOptionDependencies($orderSteps),
+                'orderDependencies' => $orderSteps ? $this->storefrontOptionDependencies($product, $orderSteps) : [],
 
             ]
         );
@@ -466,12 +451,17 @@ class ProductController extends Controller
             ->where('status', 'active')
             ->firstOrFail();
 
+        abort_if($product->order_flow === 'cart', 404);
+
         $validated = $request->validate([
             'quantity' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
             'selected_option_ids' => ['nullable', 'array', 'max:100'],
             'selected_option_ids.*' => ['integer', 'distinct', 'min:1'],
+            'option_quantities' => ['nullable', 'array', 'max:100'],
+            'option_quantities.*' => ['required', 'integer', 'min:0', 'max:10000'],
             'total_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'subtotal_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+            'tax_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'discount_amount' => ['nullable', 'integer', 'max:100000000000'],
             'shipping_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'order_values' => ['nullable', 'json', 'max:100000'],
@@ -496,14 +486,14 @@ class ProductController extends Controller
             'price_rows.*.key' => ['nullable', 'string', 'max:100'],
             'price_rows.*.label' => ['required', 'string', 'max:255'],
             'price_rows.*.amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,total'],
+            'price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,tax,total'],
             'confirm_price_rows' => ['nullable', 'array', 'max:100'],
             'confirm_price_rows_present' => ['nullable', 'boolean'],
             'confirm_price_rows.*' => ['array'],
             'confirm_price_rows.*.key' => ['nullable', 'string', 'max:100'],
             'confirm_price_rows.*.label' => ['required', 'string', 'max:255'],
             'confirm_price_rows.*.amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'confirm_price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,total'],
+            'confirm_price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,tax,total'],
             'complete_summary' => ['nullable', 'array', 'max:100'],
             'complete_summary_present' => ['nullable', 'boolean'],
             'complete_summary.*' => ['array'],
@@ -516,12 +506,14 @@ class ProductController extends Controller
             'complete_price_rows.*.key' => ['nullable', 'string', 'max:100'],
             'complete_price_rows.*.label' => ['required', 'string', 'max:255'],
             'complete_price_rows.*.amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'complete_price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,total'],
+            'complete_price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,tax,total'],
         ]);
 
         $quantity = (int) ($validated['quantity'] ?? 1);
         $selectedOptionIds = array_map('intval', $validated['selected_option_ids'] ?? []);
         $this->validateSelectedOptionQuantity($product, $quantity, $selectedOptionIds);
+        $this->validateProductPriceRange($product, $quantity, $selectedOptionIds);
+        $validated = $this->repriceOptionQuantityOrder($product, $validated, $quantity, $selectedOptionIds);
 
         $orderValues = collect(json_decode((string) ($validated['order_values'] ?? '[]'), true) ?: [])
             ->filter(static fn ($field): bool => is_array($field))
@@ -533,22 +525,27 @@ class ProductController extends Controller
             ->values()
             ->all();
 
+        $previewCustomRows = $product->preview_summary_custom_rows ?? [];
         $request->session()->put('configured_order_'.$product->getKey(), [
             'quantity' => $quantity,
             'selected_option_ids' => $selectedOptionIds,
+            'option_quantities' => $validated['option_quantities'] ?? [],
             'total_amount' => (int) ($validated['total_amount'] ?? 0),
             'subtotal_amount' => (int) ($validated['subtotal_amount'] ?? 0),
+            'tax_amount' => $product->price_display_type === 'without_tax' ? ($validated['tax_amount'] ?? null) : null,
             'discount_amount' => (int) ($validated['discount_amount'] ?? 0),
             'shipping_amount' => (int) ($validated['shipping_amount'] ?? 0),
             'order_values' => $orderValues,
             'summary' => $validated['summary'] ?? [],
-            'order_summary' => $validated['order_summary'] ?? [],
-            'confirm_summary' => $validated['confirm_summary'] ?? [],
+            'order_summary' => OrderSummaryFields::appendPreviewRows(
+                $validated['order_summary'] ?? [], OrderSummaryFields::detailedPreviewRows($previewCustomRows)->all()
+            ),
+            'confirm_summary' => OrderSummaryFields::appendPreviewRows($validated['confirm_summary'] ?? [], $previewCustomRows),
             'confirm_summary_present' => filter_var($validated['confirm_summary_present'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'price_rows' => $validated['price_rows'] ?? [],
             'confirm_price_rows' => $validated['confirm_price_rows'] ?? [],
             'confirm_price_rows_present' => filter_var($validated['confirm_price_rows_present'] ?? false, FILTER_VALIDATE_BOOLEAN),
-            'complete_summary' => $validated['complete_summary'] ?? [],
+            'complete_summary' => OrderSummaryFields::appendPreviewRows($validated['complete_summary'] ?? [], $previewCustomRows),
             'complete_summary_present' => filter_var($validated['complete_summary_present'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'complete_price_rows' => $validated['complete_price_rows'] ?? [],
             'complete_price_rows_present' => filter_var($validated['complete_price_rows_present'] ?? false, FILTER_VALIDATE_BOOLEAN),
@@ -582,7 +579,38 @@ class ProductController extends Controller
             ]);
         }
 
-        $validated = $request->validate([
+        $validated = $request->validate($this->customerRules());
+
+        $storedFiles = [];
+        foreach ((array) $request->file('customer_files', []) as $file) {
+            if (! $file instanceof UploadedFile || ! $file->isValid()) {
+                continue;
+            }
+
+            $storedFiles[] = [
+                'name' => $file->getClientOriginalName(),
+                'path' => $file->store('customer-files/'.$product->getKey()),
+                'size' => (int) $file->getSize(),
+            ];
+        }
+
+        $existingFiles = is_array($orderPayload['customer_files'] ?? null)
+            ? $orderPayload['customer_files']
+            : [];
+
+        $orderPayload['customer'] = $validated['customer'];
+        $orderPayload['customer_files'] = array_values(array_merge($existingFiles, $storedFiles));
+        $orderPayload['customer_saved_at'] = now()->toIso8601String();
+        $request->session()->put($sessionKey, $orderPayload);
+
+        return redirect()->route('products.confirm', [
+            'productPath' => $productPath,
+        ]);
+    }
+
+    protected function customerRules(): array
+    {
+        return [
             'customer' => ['required', 'array'],
             'customer.email' => ['required', 'email', 'max:250'],
             'customer.name' => ['required', 'string', 'max:100'],
@@ -615,33 +643,7 @@ class ProductController extends Controller
                 'max:10240',
                 'extensions:ai,pdf,doc,xls,jpeg,jpg,png,psd,zip,eps',
             ],
-        ]);
-
-        $storedFiles = [];
-        foreach ((array) $request->file('customer_files', []) as $file) {
-            if (! $file instanceof UploadedFile || ! $file->isValid()) {
-                continue;
-            }
-
-            $storedFiles[] = [
-                'name' => $file->getClientOriginalName(),
-                'path' => $file->store('customer-files/'.$product->getKey()),
-                'size' => (int) $file->getSize(),
-            ];
-        }
-
-        $existingFiles = is_array($orderPayload['customer_files'] ?? null)
-            ? $orderPayload['customer_files']
-            : [];
-
-        $orderPayload['customer'] = $validated['customer'];
-        $orderPayload['customer_files'] = array_values(array_merge($existingFiles, $storedFiles));
-        $orderPayload['customer_saved_at'] = now()->toIso8601String();
-        $request->session()->put($sessionKey, $orderPayload);
-
-        return redirect()->route('products.confirm', [
-            'productPath' => $productPath,
-        ]);
+        ];
     }
 
     /**
@@ -1022,7 +1024,7 @@ class ProductController extends Controller
      * The order_submissions snapshot remains the source of the complete
      * arbitrary option/customer payload.
      */
-    private function persistLegacyOrder(
+    protected function persistLegacyOrder(
         string $orderNumber,
         string $legacyCustomerId,
         string $legacyProductDetailId,
@@ -1035,7 +1037,8 @@ class ProductController extends Controller
         int $productAmount,
         string $paymentMethod,
         string $fileUploadCustomer,
-        string $previousDesignNumber
+        string $previousDesignNumber,
+        ?int $taxAmount = null
     ): void {
         if (Schema::hasTable('hm_ord_product_detail')) {
             DB::table('hm_ord_product_detail')->updateOrInsert(
@@ -1049,7 +1052,7 @@ class ProductController extends Controller
                     'total_price' => (string) $totalAmount,
                     'sub_total_price' => (string) $subtotalAmount,
                     'product_price' => (string) $productAmount,
-                    'tax' => (string) (int) round($totalAmount * 10 / 110),
+                    'tax' => (string) ($taxAmount ?? (int) round($totalAmount * 10 / 110)),
                     'front_side_print_fee' => '',
                     'discount' => (string) $discountAmount,
                     'delivery_price' => (string) $shippingAmount,
@@ -1094,8 +1097,11 @@ class ProductController extends Controller
             'quantity' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
             'selected_option_ids' => ['nullable', 'array', 'max:100'],
             'selected_option_ids.*' => ['integer', 'distinct', 'min:1'],
+            'option_quantities' => ['nullable', 'array', 'max:100'],
+            'option_quantities.*' => ['required', 'integer', 'min:0', 'max:10000'],
             'total_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'subtotal_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+            'tax_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'discount_amount' => ['nullable', 'integer', 'max:100000000000'],
             'shipping_amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'estimate_customer' => ['nullable', 'array'],
@@ -1110,18 +1116,25 @@ class ProductController extends Controller
             'estimate_customer.comment' => ['nullable', 'string', 'max:1000'],
             'summary' => ['nullable', 'array', 'max:100'],
             'summary.*' => ['array'],
+            'summary.*.key' => ['nullable', 'string', 'max:100'],
             'summary.*.label' => ['required', 'string', 'max:255'],
             'summary.*.value' => ['nullable', 'string', 'max:2000'],
             'price_rows' => ['nullable', 'array', 'max:100'],
             'price_rows.*' => ['array'],
+            'price_rows.*.key' => ['nullable', 'string', 'max:100'],
             'price_rows.*.label' => ['required', 'string', 'max:255'],
             'price_rows.*.amount' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,total'],
+            'price_rows.*.kind' => ['nullable', 'string', 'in:product,charge,shipping,subtotal,discount,tax,total'],
+            'price_rows.*.selected' => ['nullable', 'boolean'],
+            'price_rows.*.price_type' => ['nullable', 'in:per_piece,per_order'],
+            'price_rows.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:100000000000'],
         ]);
 
         $requestedQuantity = (int) ($validated['quantity'] ?? 1);
         $selectedOptionIds = array_map('intval', $validated['selected_option_ids'] ?? []);
         $this->validateSelectedOptionQuantity($product, $requestedQuantity, $selectedOptionIds);
+        $this->validateProductPriceRange($product, $requestedQuantity, $selectedOptionIds);
+        $validated = $this->repriceOptionQuantityOrder($product, $validated, $requestedQuantity, $selectedOptionIds, true);
 
         $summaryRows = collect($validated['summary'] ?? [])
             ->map(static fn (array $row): array => [
@@ -1137,6 +1150,10 @@ class ProductController extends Controller
                 'label' => trim((string) ($row['label'] ?? '')),
                 'amount' => max(0, (int) ($row['amount'] ?? 0)),
                 'kind' => $row['kind'] ?? 'charge',
+                'selected' => (bool) ($row['selected'] ?? false),
+                'price_type' => $row['price_type'] ?? null,
+                'unit_price' => isset($row['unit_price']) ? (float) $row['unit_price'] : null,
+                'line_quantity' => $row['line_quantity'] ?? null,
             ])
             ->filter(static fn (array $row): bool => $row['label'] !== '')
             ->values()
@@ -1155,7 +1172,8 @@ class ProductController extends Controller
         $totalAmount = (int) ($validated['total_amount'] ?? 0);
         $subtotalAmount = (int) ($validated['subtotal_amount'] ?? $totalAmount);
         $discountAmount = (int) ($validated['discount_amount'] ?? 0);
-        $taxAmount = (int) round($totalAmount * 10 / 110);
+        $hasSeparateTax = $product->price_display_type === 'without_tax' && isset($validated['tax_amount']);
+        $taxAmount = $hasSeparateTax ? (int) $validated['tax_amount'] : (int) round($totalAmount * 10 / 110);
         $quantity = $requestedQuantity;
         $customerInput = $validated['estimate_customer'] ?? [];
         $customer = [
@@ -1181,6 +1199,8 @@ class ProductController extends Controller
             'subtotalAmount' => $subtotalAmount,
             'discountAmount' => $discountAmount,
             'taxAmount' => $taxAmount,
+            'hasSeparateTax' => $hasSeparateTax,
+            'shippingFee' => (int) ($validated['shipping_amount'] ?? 0),
             'estimateNumber' => $estimateFilename,
             'issuedDate' => now('Asia/Tokyo')->format('Y年n月j日'),
             'forPdf' => true,
@@ -1231,7 +1251,7 @@ class ProductController extends Controller
      *
      * @param  list<int>  $selectedOptionIds
      */
-    private function validateSelectedOptionQuantity(Product $product, int $quantity, array $selectedOptionIds): void
+    protected function validateSelectedOptionQuantity(Product $product, int $quantity, array $selectedOptionIds): void
     {
         $product->loadMissing([
             'optionSteps',
@@ -1329,7 +1349,7 @@ class ProductController extends Controller
      *
      * @return list<array{id: int|null, name: string, groups: list<array<string, mixed>>}>
      */
-    private function storefrontOrderSteps(Product $product): array
+    protected function storefrontOrderSteps(Product $product): array
     {
         $assignmentsByStep = $product->optionGroupAssignments
             ->groupBy('product_option_step_id');
@@ -1354,6 +1374,7 @@ class ProductController extends Controller
                                 'min_qty' => $item->min_qty,
                                 'max_qty' => $item->max_qty,
                                 'exact_qty' => $item->exact_qty,
+                                'remark_text' => $item->remark_text,
                                 'show_in_order_summary' => (bool) $item->show_in_order_summary,
                                 'summary_label' => $item->summary_label,
                                 'summary_sort_order' => (int) $item->summary_sort_order,
@@ -1391,6 +1412,7 @@ class ProductController extends Controller
                                 'min_qty' => null,
                                 'max_qty' => null,
                                 'exact_qty' => null,
+                                'remark_text' => null,
                                 'show_in_order_summary' => false,
                                 'summary_label' => null,
                                 'summary_sort_order' => 0,
@@ -1442,6 +1464,7 @@ class ProductController extends Controller
                                 'min_qty' => $row['min_qty'],
                                 'max_qty' => $row['max_qty'],
                                 'exact_qty' => $row['exact_qty'],
+                                'remark_text' => $row['remark_text'] ?? null,
                                 'show_in_order_summary' => (bool) $row['show_in_order_summary'],
                                 'summary_label' => $row['summary_label'],
                                 'summary_sort_order' => (int) $row['summary_sort_order'],
@@ -1474,8 +1497,14 @@ class ProductController extends Controller
                         ->values()
                         ->all();
 
-                    if ($options === [] && $group->display_type !== 'quantity_input') {
+                    if ($options === [] && ! in_array($group->display_type, ['quantity_input', 'option_quantity'], true)) {
                         return null;
+                    }
+                    if ($group->display_type === 'option_quantity') {
+                        if (empty($assignment->option_quantity['group_id'])) {
+                            return null;
+                        }
+                        $options = [];
                     }
 
                     return [
@@ -1483,11 +1512,14 @@ class ProductController extends Controller
                         'code' => $group->group_code,
                         'name' => $group->group_name,
                         'display_type' => $group->display_type ?: 'button',
-                        'help_text' => $group->help_text,
+                        'color_card_columns' => $group->color_card_columns ?? 5,
+                        'image_grid_show_name' => (bool) $group->image_grid_show_name,
+                        'help_text' => $assignment->help_text ?? $group->help_text,
                         'quantity_min' => $assignment->quantity_min,
                         'quantity_max' => $assignment->quantity_max,
+                        'option_quantity' => $assignment->option_quantity,
                         'description' => $group->description,
-                        'remark_text' => $group->remark_text,
+                        'remark_text' => $assignment->remark_text ?? $group->remark_text,
                         'is_required' => (bool) $group->is_required,
                         'has_option_configuration' => (bool) $assignment->has_option_configuration,
                         'show_in_order_summary' => (bool) $assignment->show_in_order_summary,
@@ -1554,6 +1586,17 @@ class ProductController extends Controller
         return $steps->all();
     }
 
+    private function validateProductPriceRange(Product $product, int $quantity, array $selectedOptionIds): void
+    {
+        $rules = collect($this->storefrontOrderPricing($product)['product_rules'])
+            ->filter(static fn (array $rule): bool => array_diff($rule['conditions'], $selectedOptionIds) === []);
+
+        if ($rules->flatMap->tiers->whereNotNull('max_quantity')->isNotEmpty()
+            && ! $rules->contains(static fn (array $rule): bool => ProductPriceRuleTier::matchingTier($rule['tiers'], $quantity) !== null)) {
+            throw ValidationException::withMessages(['quantity' => 'この数量に対応する製作料金がありません。']);
+        }
+    }
+
     /**
      * Expose only the price fields required by the storefront calculator.
      * Product and option prices are still controlled by the existing Admin
@@ -1562,7 +1605,7 @@ class ProductController extends Controller
      *
      * @return array{price_display_type: string, product_rules: list<array<string, mixed>>, option_rules: list<array<string, mixed>>}
      */
-    private function storefrontOrderPricing(Product $product): array
+    protected function storefrontOrderPricing(Product $product): array
     {
         $pricing = [
             'price_display_type' => $product->price_display_type === 'without_tax' ? 'without_tax' : 'with_tax',
@@ -1577,27 +1620,26 @@ class ProductController extends Controller
             && Schema::hasTable('product_price_rule_conditions')
             && Schema::hasTable('product_price_rule_tiers')
         ) {
+            $unitSurcharge = (int) $product->unit_surcharge;
             $pricing['product_rules'] = ProductPriceRule::query()
                 ->where('product_id', $product->id)
                 ->with([
                     'conditions:id,product_price_rule_id,product_option_id',
-                    'tiers:id,product_price_rule_id,quantity,unit_price,unit_price_with_tax,is_display',
+                    'tiers',
                 ])
                 ->orderBy('id')
                 ->get()
                 ->map(static fn (ProductPriceRule $rule): array => [
+                    'id' => $rule->id,
+                    'unit_surcharge' => $unitSurcharge,
+                    'unit_surcharge_with_tax' => intdiv($unitSurcharge * (10000 + (int) round((float) $rule->tax_rate * 100)), 10000),
                     'conditions' => $rule->conditions
                         ->pluck('product_option_id')
                         ->map(static fn ($id): int => (int) $id)
                         ->values()
                         ->all(),
                     'tiers' => $rule->tiers
-                        ->map(static fn ($tier): array => [
-                            'quantity' => (int) $tier->quantity,
-                            'unit_price' => (float) $tier->unit_price,
-                            'unit_price_with_tax' => (float) $tier->unit_price_with_tax,
-                            'is_display' => (bool) $tier->is_display,
-                        ])
+                        ->map(static fn (ProductPriceRuleTier $tier): array => $tier->displayPrices())
                         ->values()
                         ->all(),
                 ])
@@ -1647,14 +1689,303 @@ class ProductController extends Controller
 
     /**
      * Return active dependencies that can be applied to this product's
-     * configured option groups. Dependencies are global in the CMS, so both
-     * the trigger and target must be present on this product before exposing
-     * a rule to the storefront.
+     * configured option groups. Both the trigger and the target must be present.
      *
      * @param  list<array{id: int|null, name: string, groups: list<array<string, mixed>>}>  $orderSteps
      * @return list<array{trigger_option_id: int, target_type: string, target_id: int, action_type: string}>
      */
-    private function storefrontOptionDependencies(array $orderSteps): array
+    protected function quoteItem(Product $product, array $item): array
+    {
+        $quantity = $item['quantity'];
+        $selected = $item['selected_option_ids'];
+        $this->validateSelectedOptionQuantity($product, $quantity, $selected);
+        $steps = $this->storefrontOrderSteps($product);
+        $groups = collect($steps)->flatMap(fn (array $step) => $step['groups']);
+        $optionQuantities = $this->resolveOptionQuantities($groups, $selected, $item['option_quantities'] ?? [], $quantity);
+        $dependencies = collect($this->storefrontOptionDependencies($product, $steps))
+            ->groupBy(fn ($rule) => $rule['target_type'].'-'.$rule['target_id']);
+        $unavailable = static function ($rules) use ($selected): bool {
+            if (! $rules) {
+                return false;
+            }
+            $triggered = $rules->filter(fn ($rule) => in_array($rule['trigger_option_id'], $selected, true));
+
+            return ($rules->contains('action_type', 'show') && ! $triggered->contains('action_type', 'show'))
+                || ($rules->contains('action_type', 'unlock') && ! $triggered->contains('action_type', 'unlock'))
+                || $triggered->whereIn('action_type', ['disable', 'hide', 'lock'])->isNotEmpty();
+        };
+
+        $summary = [];
+        $optionNames = [];
+        $confirmLabels = [];
+        foreach ($groups as $group) {
+            $groupUnavailable = $unavailable($dependencies->get('group-'.$group['id']));
+            $count = 0;
+            $availableCount = 0;
+            foreach ($group['options'] as $option) {
+                $allowed = ! $groupUnavailable && empty($option['is_disabled']) && ! $unavailable($dependencies->get('option-'.$option['id']));
+                $availableCount += (int) $allowed;
+                if (! in_array((int) $option['id'], $selected, true)) {
+                    continue;
+                }
+                if (! $allowed) {
+                    throw ValidationException::withMessages(['selected_option_ids' => '現在選択できないオプションがあります。']);
+                }
+                $count++;
+                $optionNames[$option['id']] = $option['name'];
+                $confirmLabels[$option['id']] = [
+                    'label' => $option['confirm_summary_label'] ?: ($group['confirm_summary_label'] ?: $group['name']),
+                    'key' => $group['display_type'] === 'switch' ? 'option-'.$option['id'] : 'group-'.$group['id'],
+                ];
+                $summary[] = $confirmLabels[$option['id']] + ['value' => $option['name']];
+            }
+            if (isset($optionQuantities['summaries'][$group['id']])) {
+                $summary[] = ['key' => 'group-'.$group['id'], 'label' => $group['name'], 'value' => $optionQuantities['summaries'][$group['id']]];
+            }
+            if (! in_array($group['display_type'], ['switch', 'quantity_input', 'option_quantity'], true)
+                && ($count > 1 || (! empty($group['is_required']) && $availableCount > 0 && $count === 0))) {
+                throw ValidationException::withMessages(['selected_option_ids' => $group['name'].'をご選択ください。']);
+            }
+        }
+        if (! empty($item['previous_order_number'])) {
+            $summary[] = ['label' => '前回の注文番号', 'value' => $item['previous_order_number']];
+        }
+
+        $pricing = $this->storefrontOrderPricing($product);
+        $withoutTax = $pricing['price_display_type'] === 'without_tax';
+        $matches = fn ($rule) => array_diff($rule['conditions'], $selected) === [];
+        $tier = static function (array $tiers) use ($quantity): ?array {
+            $valid = collect($tiers)->filter(fn ($tier) => $tier['quantity'] > 0);
+
+            return $valid->where('quantity', '<=', $quantity)->sortByDesc('quantity')->first()
+                ?? $valid->firstWhere('is_display', true) ?? $valid->first();
+        };
+
+        $matchingProductRules = collect($pricing['product_rules'])->filter($matches);
+        $defaultRule = $matchingProductRules->first(fn ($rule) => $rule['conditions'] === []);
+        $hasDefaultTier = ProductPriceRuleTier::matchingTier($defaultRule['tiers'] ?? [], $quantity, false) !== null;
+        $matchedPrice = $matchingProductRules
+            ->sortByDesc(fn ($rule) => count($rule['conditions']))
+            ->map(fn ($rule) => [
+                'tier' => ProductPriceRuleTier::matchingTier($rule['tiers'], $quantity, ! $hasDefaultTier),
+                'unit_surcharge' => $rule[$withoutTax ? 'unit_surcharge' : 'unit_surcharge_with_tax'],
+            ])
+            ->first(static fn (array $price): bool => $price['tier'] !== null);
+        if ($matchedPrice === null) {
+            throw ValidationException::withMessages(['price' => '選択された条件の価格を確認できません。']);
+        }
+        $base = ProductPriceRuleTier::totalForQuantity($matchedPrice['tier'], $quantity, ! $withoutTax)
+            + $matchedPrice['unit_surcharge'] * $quantity;
+        $baseAmount = (int) round($base);
+        $optionRules = collect($pricing['option_rules'])->filter(fn ($rule) =>
+            isset($optionNames[$rule['target_option_id']]) && $matches($rule) && $tier($rule['tiers']));
+        $localTargets = $optionRules->where('is_global', false)->pluck('target_option_id')->flip();
+        $charges = [];
+        $chargeLines = [];
+        foreach ($optionRules as $rule) {
+            $id = $rule['target_option_id'];
+            if ($rule['is_global'] && $localTargets->has($id)) {
+                continue;
+            }
+            $unit = $tier($rule['tiers'])[$withoutTax ? 'additional_price' : 'additional_price_with_tax'];
+            $optionCount = $optionQuantities['counts'][$id] ?? $quantity;
+            $priceType = $rule['price_type'];
+            $lineQuantity = $priceType === 'per_piece' ? $optionCount : 1;
+            $amount = $optionCount === 0 ? 0 : (int) round($unit * $lineQuantity);
+            $charges[$id] = ($charges[$id] ?? 0) + $amount;
+            $line = $chargeLines[$id][$priceType] ?? ['amount' => 0, 'quantity' => $lineQuantity, 'unit_price' => 0];
+            $line['amount'] += $amount;
+            $line['unit_price'] += $optionCount === 0 ? 0 : $unit;
+            $chargeLines[$id][$priceType] = $line;
+        }
+        $subtotal = $baseAmount + array_sum($charges);
+        $shipping = $pricing['shipping_free_minimum'] !== null
+            && round($withoutTax ? $base * 1.1 : $base) >= (int) $pricing['shipping_free_minimum']
+            ? 0 : (int) round($pricing['shipping_fee'] * ($withoutTax ? 1 : 1.1));
+        $tax = $withoutTax ? intdiv($subtotal + $shipping, 10) : null;
+        $total = $subtotal + $shipping + ($tax ?? 0);
+        $priceRows = [['label' => '商品代金', 'amount' => $baseAmount, 'kind' => 'product']];
+        foreach ($charges as $id => $amount) {
+            $priceRows[] = ['label' => $optionNames[$id], 'key' => $confirmLabels[$id]['key'], 'amount' => $amount, 'kind' => 'charge'];
+        }
+        $priceRows[] = ['label' => $withoutTax ? '小計(税抜)' : '小計(税込)', 'amount' => $subtotal, 'kind' => 'subtotal'];
+        $priceRows[] = ['label' => $withoutTax ? '送料(税抜)' : '送料(税込)', 'amount' => $shipping, 'kind' => 'shipping'];
+        if ($tax !== null) {
+            $priceRows[] = ['label' => '消費税(10%)', 'amount' => $tax, 'kind' => 'tax'];
+        }
+        $priceRows[] = ['label' => '合計(税込)', 'amount' => $total, 'kind' => 'total'];
+
+        return [
+            'summary' => OrderSummaryFields::appendPreviewRows($summary, $product->preview_summary_custom_rows ?? []), 'priceRows' => $priceRows,
+            'quote' => ['product' => $baseAmount, 'subtotal' => $subtotal, 'shipping' => $shipping, 'tax' => $tax, 'total' => $total],
+            'chargeLines' => $chargeLines,
+            'optionCounts' => $optionQuantities['counts'],
+            'optionQuantities' => $optionQuantities['values'],
+            'quantitySummaries' => $optionQuantities['summaries'],
+            'isFixedTotal' => isset($matchedPrice['tier']['max_quantity']),
+            ...$this->confirmRows($product, $groups, $optionNames, $charges, $quantity, $optionQuantities['summaries']),
+        ];
+    }
+
+    private function repriceOptionQuantityOrder(Product $product, array $payload, int $quantity, array $selected, bool $pdf = false): array
+    {
+        $groups = collect($this->storefrontOrderSteps($product))->flatMap(fn (array $step) => $step['groups']);
+        if (! $groups->contains('display_type', 'option_quantity')) {
+            return $payload;
+        }
+
+        $result = $this->quoteItem($product, [
+            'quantity' => $quantity,
+            'selected_option_ids' => $selected,
+            'option_quantities' => $payload['option_quantities'] ?? [],
+        ]);
+        $payload['option_quantities'] = $result['optionQuantities'];
+        $totals = $result['quote'] + ['discount' => 0];
+        foreach (['subtotal', 'shipping', 'tax', 'discount', 'total'] as $kind) {
+            $payload[$kind.'_amount'] = $totals[$kind];
+        }
+
+        foreach (['summary', 'order_summary', 'confirm_summary', 'complete_summary'] as $section) {
+            foreach ($payload[$section] ?? [] as $index => $row) {
+                $key = $row['key'] ?? '';
+                if (preg_match('/^group-(\d+)$/', $key, $match) && isset($result['quantitySummaries'][(int) $match[1]])) {
+                    $payload[$section][$index]['value'] = $result['quantitySummaries'][(int) $match[1]];
+                }
+            }
+        }
+
+        $groupOptions = $groups->mapWithKeys(fn (array $group) => [$group['id'] => array_column($group['options'], 'id')]);
+        $prefixes = ['price_rows' => 'price_summary', 'confirm_price_rows' => 'confirm_price_summary', 'complete_price_rows' => 'complete_price_summary'];
+        foreach ($prefixes as $section => $prefix) {
+            $configuredFields = OrderSummaryFields::build($groups, 'show_in_'.$prefix, $prefix.'_sort_order', $prefix.'_label', $prefix.'_option_id')->keyBy('key');
+            foreach ($payload[$section] ?? [] as $index => $row) {
+                $kind = $row['kind'] ?? 'charge';
+                if (array_key_exists($kind, $totals)) {
+                    $payload[$section][$index]['amount'] = $totals[$kind] ?? 0;
+                    continue;
+                }
+                $key = $row['key'] ?? '';
+                $source = $pdf ? null : ($configuredFields[$key]['price_option_id'] ?? null);
+                $ids = match (true) {
+                    $source !== null => [$source],
+                    str_starts_with($key, 'option-') => [(int) substr($key, 7)],
+                    str_starts_with($key, 'group-') => $groupOptions->get((int) substr($key, 6), []),
+                    default => [],
+                };
+                $ids = array_intersect($ids, $selected);
+                $amount = 0;
+                $unitPrice = 0;
+                $priceType = $row['price_type'] ?? 'per_piece';
+                $lineQuantity = $priceType === 'per_piece' ? $quantity : 1;
+                foreach ($ids as $id) {
+                    $lines = $result['chargeLines'][$id] ?? [];
+                    if ($pdf) {
+                        $amount += $lines[$priceType]['amount'] ?? 0;
+                        $unitPrice += $lines[$priceType]['unit_price'] ?? 0;
+                        if ($priceType === 'per_piece' && isset($result['optionCounts'][$id])) {
+                            $lineQuantity = $result['optionCounts'][$id];
+                        }
+                    } else {
+                        $amount += array_sum(array_column($lines, 'amount'));
+                    }
+                }
+                $payload[$section][$index]['amount'] = $amount;
+                if ($pdf) {
+                    $payload[$section][$index]['line_quantity'] = $lineQuantity;
+                    $payload[$section][$index]['unit_price'] = $unitPrice;
+                }
+            }
+        }
+        if ($pdf) {
+            $payload['price_rows'] = array_values(array_filter($payload['price_rows'] ?? [], fn (array $row) => ($row['kind'] ?? '') !== 'product'));
+            array_unshift($payload['price_rows'], [
+                'label' => '商品代金', 'kind' => 'product', 'amount' => $totals['product'],
+                'price_type' => $result['isFixedTotal'] ? 'per_order' : 'per_piece',
+            ]);
+        }
+
+        return $payload;
+    }
+
+    private function resolveOptionQuantities(Collection $groups, array $selected, array $inputs, int $quantity): array
+    {
+        $groupsById = $groups->keyBy('id');
+        $counts = [];
+        $values = [];
+        $summaries = [];
+        foreach ($groups->where('display_type', 'option_quantity') as $group) {
+            $settings = $group['option_quantity'];
+            $source = $groupsById->get($settings['group_id']);
+            $selectedIds = array_values(array_intersect(array_column($source['options'] ?? [], 'id'), $selected));
+            $option = $selectedIds[0] ?? null;
+            $count = 0;
+            if ($option !== null && (int) $option !== (int) ($settings['none_option_id'] ?? 0)) {
+                $count = (int) ($inputs[$group['id']] ?? $settings['default']);
+                if ($count < $group['quantity_min'] || $count > $group['quantity_max']) {
+                    throw ValidationException::withMessages([
+                        'option_quantities.'.$group['id'] => $group['name'].'は'.$group['quantity_min'].'〜'.$group['quantity_max'].'個で入力してください。',
+                    ]);
+                }
+            }
+            $totalCount = $count * $quantity;
+            $values[$group['id']] = $count;
+            if ($option !== null) {
+                $counts[$option] = $totalCount;
+            }
+            $summaries[$group['id']] = '1枚あたり'.$count.'個（合計'.$totalCount.'個）';
+        }
+
+        return ['counts' => $counts, 'values' => $values, 'summaries' => $summaries];
+    }
+
+    private function confirmRows(Product $product, Collection $groups, array $selectedNames, array $charges, int $quantity, array $quantitySummaries): array
+    {
+        $groupsById = $groups->keyBy('id');
+        $summaryFields = OrderSummaryFields::build($groups, 'show_in_confirm_summary', 'confirm_summary_sort_order', 'confirm_summary_label');
+        $priceFields = OrderSummaryFields::build($groups, 'show_in_confirm_price_summary', 'confirm_price_summary_sort_order', 'confirm_price_summary_label', 'confirm_price_summary_option_id');
+
+        $summary = $summaryFields->map(static function (array $field) use ($groupsById, $selectedNames, $quantity, $quantitySummaries): array {
+            $group = $groupsById[$field['group_id']];
+            $isQuantity = $group['display_type'] === 'quantity_input';
+            if ($isQuantity) {
+                $value = (string) $quantity;
+            } elseif ($group['display_type'] === 'option_quantity') {
+                $value = $quantitySummaries[$group['id']] ?? '-';
+            } elseif ($field['option_id'] !== null) {
+                $value = isset($selectedNames[$field['option_id']]) ? 'あり' : 'なし';
+            } else {
+                $names = collect($group['options'])->pluck('id')
+                    ->map(static fn ($id) => $selectedNames[$id] ?? null)->filter()->implode('、');
+                $value = $names !== '' ? $names : ($group['display_type'] === 'switch' ? 'なし' : '-');
+            }
+
+            return ['label' => $field['label'], 'value' => $value, 'sort_order' => $field['sort_order'], 'is_quantity' => $isQuantity];
+        });
+
+        if (Schema::hasTable('product_confirm_summary_custom_rows')) {
+            $summary = $summary->concat($product->loadMissing('confirmSummaryCustomRows')->confirmSummaryCustomRows
+                ->map(static fn ($row): array => [
+                    'label' => $row->label, 'value' => $row->content ?? '', 'sort_order' => (int) $row->sort_order,
+                ]));
+        }
+
+        $confirmCharges = $priceFields->map(static function (array $field) use ($groupsById, $charges): array {
+            $source = $field['price_option_id'];
+            $amount = $source !== null ? ($charges[$source] ?? 0) : collect($groupsById[$field['group_id']]['options'])
+                ->sum(static fn ($option) => $charges[$option['id']] ?? 0);
+
+            return ['label' => $field['label'], 'amount' => $amount];
+        });
+
+        return [
+            'confirmSummary' => OrderSummaryFields::appendPreviewRows(
+                $summary->sortBy('sort_order')->values()->all(), $product->preview_summary_custom_rows ?? []
+            ),
+            'confirmCharges' => $confirmCharges->all(),
+        ];
+    }
+
+    protected function storefrontOptionDependencies(Product $product, array $orderSteps): array
     {
         $groups = collect($orderSteps)
             ->pluck('groups')
@@ -1679,6 +2010,7 @@ class ProductController extends Controller
         }
 
         return OptionDependency::query()
+            ->applicableTo($product)
             ->where('is_active', true)
             ->whereIn('trigger_product_option_id', $optionIds)
             ->where(function ($query) use ($groupIds, $optionIds): void {

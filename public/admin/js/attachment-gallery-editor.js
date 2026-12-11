@@ -27,7 +27,7 @@
         return presetLoad;
     }
     const textFields = {title:'Section title (optional)', more_label:'Show more label', less_label:'Show less label', zoom_label:'Zoom link text'};
-    const itemFields = {title:'Attachment name', alt:'Image Alt Text', price:'Price text (blank = +0円)', image_url:'Card image URL', zoom_url:'Large image URL (optional)'};
+    const itemFields = {title:'Attachment name', alt:'Image Alt Text', price:'Price text (blank = +0円)', secondary_price:'Secondary price text (optional)', image_url:'Card image URL', zoom_url:'Large image URL (optional)'};
     function mergeData(defaults, content) {
         const data = {...clone(defaults), ...clone(content)};
         if (!Object.prototype.hasOwnProperty.call(content, 'display_mode')) data.display_mode = content.collapsible === false ? 'all' : 'height';
@@ -64,7 +64,7 @@
                     <small data-ag-upload-status role="status"></small>
                 </div>
             </div><div class="col-md-9"><div class="row">
-                ${Object.entries(itemFields).map(([key,label])=>`<div class="col-md-6 form-group"><label for="${esc(inputId)}-${key}">${label}</label><input id="${esc(inputId)}-${key}" class="form-control form-control-sm" data-ag-field="${key}" value="${esc(item[key])}" maxlength="${key.endsWith('_url')?2048:key==='alt'?500:key==='price'?100:255}"></div>`).join('')}
+                ${Object.entries(itemFields).map(([key,label])=>`<div class="col-md-6 form-group"><label for="${esc(inputId)}-${key}">${label}</label><input id="${esc(inputId)}-${key}" class="form-control form-control-sm" data-ag-field="${key}" value="${esc(item[key])}" maxlength="${key.endsWith('_url')?2048:key==='alt'?500:key.endsWith('price')?100:255}"></div>`).join('')}
                 <div class="col-12 form-group mb-0"><label for="${esc(inputId)}-description">Modal details</label><textarea id="${esc(inputId)}-description" class="form-control form-control-sm" data-ag-field="description" rows="3" maxlength="5000">${esc(item.description)}</textarea></div>
             </div></div></div>
         </div>`;

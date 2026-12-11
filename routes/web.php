@@ -29,6 +29,7 @@ use App\Http\Controllers\Admin\ReviewAnswerController as AdminReviewAnswerContro
 use App\Http\Controllers\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Admin\TemplateProductController as AdminTemplateProductController;
 use App\Http\Controllers\Storefront\CustomPageController as StorefrontCustomPageController;
+use App\Http\Controllers\Storefront\CartController;
 use App\Http\Controllers\Storefront\ContactController as StorefrontContactController;
 use App\Http\Controllers\Storefront\GuideController as StorefrontGuideController;
 use App\Http\Controllers\Storefront\MeetingDateController as StorefrontMeetingDateController;
@@ -573,6 +574,9 @@ Route::prefix('admin')
                 Route::put('/option-price-rules/{optionPriceRule}', [OptionPriceRuleController::class, 'update'])
                     ->name('option-price-rules.update');
 
+                Route::delete('/option-price-rules/{optionPriceRule}', [OptionPriceRuleController::class, 'destroy'])
+                    ->name('option-price-rules.destroy');
+
                 /*
                 |--------------------------------------------------------------------------
                 | Product Price Rules
@@ -647,6 +651,11 @@ Route::prefix('admin')
                     }
                 )
                     ->name('products.content');
+
+                Route::get('/products/import/{token}/content-preview', [\App\Http\Controllers\Api\V1\Admin\ProductUrlImportController::class, 'showContentPreview'])
+                    ->whereUuid('token')
+                    ->middleware('throttle:30,1')
+                    ->name('products.import.content-preview');
 
                 Route::post('/products/{product}/content/preview', \App\Http\Controllers\Admin\ProductContentPreviewController::class)
                     ->name('products.content.preview');
@@ -1296,6 +1305,22 @@ Route::get(
 |
 */
 
+Route::prefix('cart')->name('cart.')->controller(CartController::class)->group(function () {
+    Route::get('/', 'index')->block()->name('index');
+    Route::post('/', 'checkout')->block(120, 10)->name('checkout');
+    Route::get('/customer', 'customer')->block()->name('customer');
+    Route::post('/items/{productPath}', 'add')->where('productPath', '.+')->block()->name('add');
+    Route::delete('/items/{item}', 'remove')->whereUuid('item')->block()->name('remove');
+    Route::post('/customer', 'saveCustomer')->block(120, 10)->name('save-customer');
+    Route::redirect('/confirm', '/order/confirm');
+    Route::redirect('/review', '/order/confirm')->name('review');
+    Route::redirect('/complete', '/order/complete');
+});
+
+Route::get('/order/confirm', [CartController::class, 'confirm'])->block()->name('cart.confirm');
+Route::post('/order/confirm', [CartController::class, 'submit'])->block(180, 10)->name('cart.submit');
+Route::get('/order/complete', [CartController::class, 'receipt'])->block()->name('cart.receipt');
+
 Route::post(
     '/products/{productPath}/estimate/pdf',
     [
@@ -1403,6 +1428,9 @@ Route::get(
 
 Route::view('/faq', 'faq.index')
     ->name('faq.index');
+
+Route::get('/faq/product-info.php', [FaqController::class, 'productTopic'])
+    ->name('faq.product.topic');
 
 Route::get(
     '/faq/{category}',

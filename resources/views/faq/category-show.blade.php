@@ -215,7 +215,7 @@
                             </span>
 
                             <div class="faq-category-detail-text faq-category-detail-answer-text">
-                                {!! $faq->answer !!}
+                                {!! $faq->formattedAnswer() !!}
                             </div>
 
                         </div>

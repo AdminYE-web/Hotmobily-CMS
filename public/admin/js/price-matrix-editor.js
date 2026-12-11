@@ -5,6 +5,52 @@
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
     const uid = () => 'opt_' + [...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
     const meta = {title:'Section title', table_title:'Table title', note:'Note / tax / currency', empty_message:'Empty state message'};
+    const hasContent = variant => variant.rows.length || Object.keys(variant.price_rules || {}).length;
+    const taxOptions = [
+        {id:'product',label:'Use product Price Display'},
+        {id:'with_tax',label:'With Tax'},
+        {id:'without_tax',label:'Without Tax'},
+        {id:'both',label:'With Tax + Without Tax (2 lines)'},
+    ];
+    const formatPrice = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+
+    function linkedPrice(state, ruleId, quantity) {
+        const rule = state.rules.get(String(ruleId));
+        if (!rule) return {value:'', warning:'Price rule unavailable'};
+        const tier = state.resolveTier(rule, quantity);
+        if (!tier) return {value:'', warning:quantity ? 'No price tier for this quantity' : ''};
+        if (tier.max_quantity != null) return {value:'', warning:'Fixed total tiers can be displayed in a Custom Table'};
+        const taxDisplay = state.data.tax_display === 'product' ? state.productTaxDisplay : state.data.tax_display;
+        if (taxDisplay === 'both') {
+            return {value:formatPrice.format(tier.unit_price_with_tax), secondary:formatPrice.format(tier.unit_price)+'(税抜)', warning:''};
+        }
+        return {value:String(Number(tier[taxDisplay === 'without_tax' ? 'unit_price' : 'unit_price_with_tax'])), warning:''};
+    }
+
+    function renderPriceSource(state, variant, size) {
+        if (!state.canLink) return '';
+        const selected = String(variant.price_rules?.[size.id] ?? '');
+        const rules = [...state.rules.values()];
+        if (selected && !state.rules.has(selected)) rules.unshift({id:selected,label:'Price rule unavailable'});
+        return `<label class="small mb-0 mt-1 d-block">Price source
+            <select class="form-control form-control-sm" data-pm-price-rule="${esc(size.id)}" aria-label="Price source for ${esc(size.label)}">
+                <option value="">Manual</option>${selectOptions(rules,selected)}
+            </select>
+        </label>`;
+    }
+
+    function renderPriceInput(state, variant, row, size, index) {
+        const rule = variant.price_rules?.[size.id];
+        const manual = row.prices[size.id] ?? '';
+        const price = rule ? linkedPrice(state,rule,row.quantity) : {value:manual,warning:''};
+        const showBoth = rule && state.data.tax_display === 'both';
+        return `<td><input type="${showBoth ? 'text' : 'number'}" ${showBoth ? '' : 'min="0" max="999999999.99" step="0.01"'} class="form-control form-control-sm"
+            aria-label="Price ${index+1} ${esc(size.label)}" data-pm-price="${esc(size.id)}" data-pm-manual="${esc(manual)}"
+            value="${esc(price.value)}" ${rule ? 'readonly placeholder="—"' : ''}>
+            ${showBoth ? `<small class="d-block" data-pm-secondary-price>${esc(price.secondary)}</small>` : ''}
+            ${rule ? `<small class="text-danger" data-pm-rule-warning>${esc(price.warning)}</small>` : ''}
+        </td>`;
+    }
     function prepareDescription(data) {
         if (data.description_format !== 'html') {
             data.description = data.description ? '<p>' + esc(data.description).replace(/\r?\n/g, '<br>') + '</p>' : '';
@@ -40,6 +86,7 @@
         });
     }
     function upgrade(data) {
+        data.tax_display ??= 'product';
         if (!Array.isArray(data.option_groups)) {
             data.option_groups = [
                 {id:'delivery', label:data.delivery_label, options:data.deliveries, default_option:data.default_delivery},
@@ -58,8 +105,8 @@
     function activeVariant(state) {
         let variant=state.data.variants.find(v=>matches(state,v));
         if(!variant){
-            state.data.variants=state.data.variants.filter(v=>v.rows.length);
-            variant={selections:{...state.selected},rows:[]};
+            state.data.variants=state.data.variants.filter(hasContent);
+            variant={selections:{...state.selected},rows:[],price_rules:{}};
             state.data.variants.push(variant);
         }
         return variant;
@@ -74,10 +121,18 @@
             group.default_option=element.querySelector('input[type=radio]:checked')?.value||group.options[0].id;
         });
         data.sizes=[...root.querySelectorAll('[data-pm-group="sizes"] .pm-option')].map(row=>({id:row.dataset.optionId,label:row.querySelector('[data-pm-label]').value}));
-        activeVariant(state).rows=[...root.querySelectorAll('[data-pm-row]')].map(tr=>({
+        const variant = activeVariant(state);
+        variant.rows=[...root.querySelectorAll('[data-pm-row]')].map(tr=>({
             quantity:tr.querySelector('[data-pm-quantity]').value,
-            prices:Object.fromEntries([...tr.querySelectorAll('[data-pm-price]')].map(input=>[input.dataset.pmPrice,input.value===''?null:input.value])),
+            prices:Object.fromEntries([...tr.querySelectorAll('[data-pm-price]')].map(input=>{
+                const value=input.readOnly ? input.dataset.pmManual : input.value;
+                return [input.dataset.pmPrice,value===''?null:value];
+            })),
         }));
+        if(state.canLink){
+            variant.price_rules=Object.fromEntries([...root.querySelectorAll('[data-pm-price-rule]')]
+                .filter(select=>select.value).map(select=>[select.dataset.pmPriceRule,Number(select.value)]));
+        }
         return data;
     }
     const selectOptions=(items,selected)=>items.map(item=>`<option value="${esc(item.id)}" ${item.id===selected?'selected':''}>${esc(item.label)}</option>`).join('');
@@ -97,6 +152,9 @@
             <div class="pm-editor-toolbar"><strong>Price Matrix</strong><button type="button" class="btn btn-sm btn-outline-primary" data-pm-action="preset">Load Acrylic prices</button>
             <small>Reference: <a href="https://hotmobily.jp/products/acrylic/" target="_blank" rel="noopener">Acrylic</a> · captured 2026-10-15. Review prices before publishing.</small></div>
             <div class="row">${Object.entries(meta).map(([key,label])=>`<div class="col-md-6 form-group"><label>${label}</label><input class="form-control" data-pm-meta="${key}" maxlength="2000" value="${esc(data[key])}"></div>`).join('')}</div>
+            ${state.canLink ? `<label class="form-group d-block">Linked prices tax display
+                <select class="form-control" data-pm-meta="tax_display">${selectOptions(taxOptions,data.tax_display)}</select>
+            </label>` : ''}
             <div class="form-group pm-description-field"><label for="pm-description-${esc(id)}">Description</label><textarea id="pm-description-${esc(id)}" class="form-control" data-pm-meta="description" rows="6" maxlength="50000">${esc(data.description)}</textarea></div>
             <div class="pm-editor-toolbar"><h5>Option groups</h5><button type="button" class="btn btn-sm btn-outline-primary" data-pm-action="add-group" ${data.option_groups.length>=12?'disabled':''}>+ Add option group</button></div>
             <small class="d-block text-muted">Create groups such as Delivery, Print, or Material. Radio buttons select the storefront defaults. Up to 12 groups and 20 options per group.</small>
@@ -114,12 +172,14 @@
             <small class="form-text text-muted mb-2">Edit column headings directly in the header row.</small>
             <div class="table-responsive"><table class="table table-bordered mb-2"><thead><tr>
                 <th><input class="form-control form-control-sm" data-pm-meta="quantity_label" value="${esc(data.quantity_label)}" maxlength="255" aria-label="Quantity column heading"></th>
-                ${data.sizes.map(s=>`<th data-pm-size-header="${esc(s.id)}"><input class="form-control form-control-sm" data-pm-size-label="${esc(s.id)}" value="${esc(s.label)}" maxlength="255" aria-label="Size column heading ${esc(s.label)}"></th>`).join('')}
+                ${data.sizes.map(s=>`<th data-pm-size-header="${esc(s.id)}"><input class="form-control form-control-sm" data-pm-size-label="${esc(s.id)}" value="${esc(s.label)}" maxlength="255" aria-label="Size column heading ${esc(s.label)}">${renderPriceSource(state,current,s)}</th>`).join('')}
                 <th><input class="form-control form-control-sm" data-pm-meta="actions_label" value="${esc(data.actions_label)}" maxlength="255" aria-label="Actions column heading"></th>
             </tr></thead><tbody>${current.rows.map((row,i)=>`<tr data-pm-row="${i}"><td><input type="number" min="1" max="1000000" step="1" class="form-control form-control-sm" aria-label="Quantity ${i+1}" data-pm-quantity value="${esc(row.quantity)}"></td>
-                ${data.sizes.map(s=>`<td><input type="number" min="0" max="999999999.99" step="0.01" class="form-control form-control-sm" aria-label="Price ${i+1} ${esc(s.label)}" data-pm-price="${esc(s.id)}" value="${esc(row.prices[s.id])}"></td>`).join('')}
+                ${data.sizes.map(s=>renderPriceInput(state,current,row,s,i)).join('')}
                 <td class="text-nowrap"><button type="button" class="btn btn-sm btn-light" data-pm-action="up-row" ${i===0?'disabled':''} title="Move row up">↑</button><button type="button" class="btn btn-sm btn-light" data-pm-action="down-row" ${i===current.rows.length-1?'disabled':''} title="Move row down">↓</button><button type="button" class="btn btn-sm btn-outline-danger" data-pm-action="remove-row" title="Remove row">×</button></td></tr>`).join('')}</tbody></table></div>
             <button type="button" class="btn btn-sm btn-outline-primary" data-pm-action="add-row">+ Add quantity row</button>
+            ${state.canLink ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-pm-action="import-quantities"
+                ${Object.values(current.price_rules || {}).some(id=>state.rules.has(String(id))) ? '' : 'disabled'}>Import quantities from rules</button>` : ''}
             <small class="form-text text-muted">Enter unit prices. Press Enter to move down in the same column. At the last row, Enter adds a new row. Blank cells display —; 0 is a valid price. Each combination can have different quantities. Up to 500 priced combinations.</small>`;
     }
     function refresh(root) {
@@ -132,8 +192,21 @@
     function insertRow(state, index) {
         const rows=activeVariant(state).rows;
         if(rows.length>=100)throw Error('Maximum 100 rows per combination.');
-        if(!rows.length&&state.data.variants.filter(v=>v.rows.length).length>=500)throw Error('Maximum 500 priced combinations.');
+        if(!hasContent(activeVariant(state))&&state.data.variants.filter(hasContent).length>=500)throw Error('Maximum 500 priced combinations.');
         rows.splice(index,0,{quantity:'',prices:{}});
+    }
+    function importQuantities(state, variant) {
+        const quantities=new Set();
+        Object.values(variant.price_rules || {}).forEach(id=>{
+            const rule=state.rules.get(String(id));
+            Object.entries(rule?.tiers || {}).forEach(([key, tier]) => {
+                const quantity = Number(key);
+                if (tier.max_quantity == null && quantity >= 1 && quantity <= 1000000) quantities.add(quantity);
+            });
+        });
+        variant.rows.forEach(row=>quantities.delete(Number(row.quantity)));
+        if(variant.rows.length+quantities.size>100)throw Error('Import would exceed 100 rows per combination.');
+        [...quantities].sort((a,b)=>a-b).forEach(quantity=>variant.rows.push({quantity,prices:{}}));
     }
     function bind() {
         document.querySelectorAll('[data-pm-editor]').forEach(root=>{
@@ -159,7 +232,16 @@
                 }catch(error){const box=root.querySelector('.pm-editor-error');box.hidden=false;box.textContent=error.message;}
             });
             root.addEventListener('input',event=>{
-                if(event.target.matches('[data-pm-size-label]')){
+                if(event.target.matches('[data-pm-quantity]')){
+                    const state=states.get(root.dataset.blockId),variant=activeVariant(state);
+                    event.target.closest('[data-pm-row]').querySelectorAll('[data-pm-price][readonly]').forEach(input=>{
+                        const price=linkedPrice(state,variant.price_rules[input.dataset.pmPrice],event.target.value);
+                        input.value=price.value;
+                        const secondary = input.parentElement.querySelector('[data-pm-secondary-price]');
+                        if (secondary) secondary.textContent = price.secondary ?? '';
+                        input.parentElement.querySelector('[data-pm-rule-warning]').textContent=price.warning;
+                    });
+                }else if(event.target.matches('[data-pm-size-label]')){
                     root.querySelectorAll('[data-pm-group="sizes"] [data-option-id]').forEach(row=>{if(row.dataset.optionId===event.target.dataset.pmSizeLabel)row.querySelector('[data-pm-label]').value=event.target.value;});
                 }else if(event.target.matches('[data-pm-group="sizes"] [data-pm-label]')){
                     const id=event.target.closest('[data-option-id]').dataset.optionId;
@@ -169,7 +251,7 @@
             root.addEventListener('change',event=>{
                 const state=states.get(root.dataset.blockId);pull(root);
                 if(event.target.matches('[data-pm-select]')){state.selected[event.target.dataset.pmSelect]=event.target.value;refresh(root);}
-                else if(event.target.matches('[data-pm-label], [data-pm-group-label]'))refresh(root);
+                else if(event.target.matches('[data-pm-label], [data-pm-group-label], [data-pm-price-rule], [data-pm-meta="tax_display"]'))refresh(root);
             });
             root.addEventListener('click',async event=>{
                 const button=event.target.closest('[data-pm-action]');if(!button||button.disabled)return;
@@ -180,7 +262,7 @@
                 const rowIndex=Number(button.closest('[data-pm-row]')?.dataset.pmRow),rows=activeVariant(state).rows;
                 try {
                     if(action==='preset'){
-                        if(data.variants.some(v=>v.rows.length)&&!confirm('Replace this Price Matrix with the Acrylic reference prices?'))return;
+                        if(data.variants.some(hasContent)&&!confirm('Replace this Price Matrix with the Acrylic reference prices?'))return;
                         button.disabled=true;const response=await fetch('/admin/data/acrylic-price-matrix.json',{headers:{Accept:'application/json'}});
                         if(!response.ok)throw Error('Failed to load Acrylic prices.');state.data=upgrade(await response.json());resetSelection(state);
                     }else if(action==='add-group'){
@@ -198,19 +280,24 @@
                         if(items.length>=20)throw Error('Maximum 20 options.');items.push({id:uid(),label:group?'New option':'New size'});
                     }else if(action==='remove-option'){
                         if(items.length<=1)return;if(!confirm('Remove this option and its associated prices?'))return;items.splice(index,1);
-                        if(!group)data.variants.forEach(v=>v.rows.forEach(row=>delete row.prices[option]));
+                        if(!group)data.variants.forEach(v=>{
+                            if (v.price_rules) delete v.price_rules[option];
+                            v.rows.forEach(row=>delete row.prices[option]);
+                        });
                         else{data.variants=data.variants.filter(v=>v.selections[group.id]!==option);if(group.default_option===option)group.default_option=items[0].id;if(state.selected[group.id]===option)state.selected[group.id]=items[0].id;}
                     }else if(action==='up-option'||action==='down-option'){
                         const target=index+(action==='up-option'?-1:1);[items[index],items[target]]=[items[target],items[index]];
                     }else if(action==='add-row'){
                         insertRow(state,rows.length);
+                    }else if(action==='import-quantities'){
+                        importQuantities(state,activeVariant(state));
                     }else if(action==='remove-row')rows.splice(rowIndex,1);
                     else if(action==='up-row'||action==='down-row'){
                         const target=rowIndex+(action==='up-row'?-1:1);[rows[rowIndex],rows[target]]=[rows[target],rows[rowIndex]];
                     }else if(action==='copy'){
                         const source=root.querySelector('[data-pm-copy]').value;if(source==='')return;
                         if(rows.length&&!confirm('Replace prices in this combination?'))return;
-                        if(!rows.length&&data.variants.filter(v=>v.rows.length).length>=500)throw Error('Maximum 500 priced combinations.');
+                        if(!hasContent(activeVariant(state))&&data.variants.filter(hasContent).length>=500)throw Error('Maximum 500 priced combinations.');
                         activeVariant(state).rows=clone(data.variants[Number(source)].rows);
                     }
                     refresh(root);root.dispatchEvent(new Event('change',{bubbles:true}));
@@ -219,11 +306,18 @@
         });
     }
     window.PriceMatrixEditor={
-        render(id,content,defaults){
+        render(id,content,defaults,pricing=null){
             descriptionEditors.get(id)?.editor?.destroy();descriptionEditors.delete(id);
-            const state={data:upgrade({...clone(defaults),...clone(content)})};resetSelection(state);states.set(id,state);
+            const state={
+                data:upgrade({...clone(defaults),...clone(content)}),
+                canLink:pricing!==null,
+                productTaxDisplay:pricing?.taxDisplay ?? 'with_tax',
+                resolveTier:pricing?.resolveTier ?? (() => null),
+                rules:new Map((pricing?.rules ?? []).map(rule=>[String(rule.id),{...rule,id:String(rule.id)}])),
+            };
+            resetSelection(state);states.set(id,state);
             return `<div class="pm-editor" data-pm-editor data-block-id="${esc(id)}">${contents(id)}</div>`;
         },bind,
-        collect(root){const data=clone(pull(root));data.variants=data.variants.filter(v=>v.rows.length);return data;},
+        collect(root){const data=clone(pull(root));data.variants=data.variants.filter(hasContent);return data;},
     };
 })();

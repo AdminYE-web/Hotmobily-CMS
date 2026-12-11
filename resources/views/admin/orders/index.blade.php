@@ -123,6 +123,9 @@
                                         @if (!empty($order->product))
                                             <small class="d-block text-muted">{{ $order->product }}</small>
                                         @endif
+                                        @if ($order->is_cart && $order->line_count > 1)
+                                            <small class="d-block text-muted">{{ $order->line_count }} items</small>
+                                        @endif
                                     </td>
                                     <td class="text-right text-nowrap">
                                         {{ number_format((float) ($order->price ?? 0), 0) }}

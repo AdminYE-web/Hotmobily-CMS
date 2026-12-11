@@ -199,18 +199,18 @@
 
 
         {{-- Product List --}}
-        @if ($products->count())
+        @if ($groups->isNotEmpty())
 
             <ul class="faq-product-list">
 
-                @foreach ($products as $product)
+                @foreach ($groups as $group)
 
                     <li class="faq-product-item">
 
                         <a
                             href="{{ route(
-                                'faq.product.show',
-                                $product->slug
+                                'faq.product.topic',
+                                ['code' => $group->product_key]
                             ) }}"
                             class="faq-product-link"
                         >
@@ -219,7 +219,7 @@
                                 Q.
                             </span>
 
-                            {{ $product->question_name ?: ($product->name . 'について') }}
+                            {{ $group->faq_name ?: $group->product_key }}
 
                         </a>
 

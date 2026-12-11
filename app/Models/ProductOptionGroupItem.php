@@ -17,6 +17,7 @@ class ProductOptionGroupItem extends Model
         'min_qty',
         'max_qty',
         'exact_qty',
+        'remark_text',
         'show_in_order_summary',
         'summary_label',
         'summary_sort_order',

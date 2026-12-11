@@ -1,1 +1,35 @@
 .store-heading.store-heading--custom{display:block!important;box-sizing:border-box;width:100%;margin:12px 0 10px;padding:5px 10px!important;background:var(--heading-background,#f3f3f3)!important;color:var(--heading-color,#000)!important;text-align:var(--heading-align,center)!important;border:0!important;border-bottom:var(--heading-line-width,3px) solid var(--heading-line-color,#ff8000)!important;font-size:18px;font-weight:700;line-height:1.5;overflow-wrap:anywhere}.heading-editor .he-preview{margin:12px 0;padding:8px;border:1px dashed #ddd;background:white}.heading-editor .he-preset{padding:12px;border:1px solid #ddd;border-radius:5px;margin-bottom:16px;background:#f8f9fa}.heading-editor .he-tools{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.heading-editor .he-tools .form-control{flex:1;min-width:150px}.heading-editor input[type=color]{height:38px;width:80px}.heading-editor .he-status{font-size:13px;overflow-wrap:anywhere}.heading-editor .he-error{color:#b91c1c}
+
+.store-heading.store-heading--custom.store-heading--section-bar {
+    margin: 15px 0 10px;
+    padding: 13px 0 8.5px !important;
+    font-size: 19px;
+    line-height: 1.93;
+}
+
+.store-heading.store-heading--dotted {
+    margin: 20px 0 15px;
+    padding: 13px 10px !important;
+    border-bottom: 0 !important;
+    background-image: repeating-linear-gradient(90deg, var(--heading-line-color) 0 2px, transparent 2px 4px) !important;
+    background-size: 100% var(--heading-line-width) !important;
+    background-repeat: no-repeat !important;
+    background-position: bottom !important;
+    font-size: 17px;
+    line-height: 1.5;
+}
+.store-heading.store-heading--custom.store-heading--with-icon {
+    display: flex !important;
+    align-items: center;
+    justify-content: var(--heading-align, center);
+    gap: 11px;
+    padding: 0 !important;
+    font-size: 21px;
+}
+
+.store-heading__icon {
+    flex: 0 0 50px;
+    width: 50px;
+    height: 50px;
+    object-fit: contain;
+}

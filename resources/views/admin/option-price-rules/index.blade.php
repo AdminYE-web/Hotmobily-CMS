@@ -32,7 +32,7 @@
                             <option value="">All</option>
                             <option value="global" @selected($filters['product'] === 'global')>All products (global rules)</option>
                             @foreach ($productOptions as $product)
-                                <option value="{{ $product->id }}" @selected($filters['product'] === (string) $product->id)>{{ $product->name }}</option>
+                                <option value="{{ $product->id }}" @selected($filters['product'] === (string) $product->id)>{{ $product->name }} | {{ $product->product_code ?: $product->slug }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -73,7 +73,7 @@
                                 <th>Conditions</th>
                                 <th>Tax</th>
                                 <th>Tiers</th>
-                                <th style="width: 90px;">Action</th>
+                                <th style="width: 140px;">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -99,8 +99,14 @@
                                     </td>
                                     <td>{{ number_format((float) $rule->tax_rate, 2) }}%</td>
                                     <td>{{ $rule->tiers_count }}</td>
-                                    <td>
+                                    <td class="text-nowrap">
                                         <a href="{{ route('admin.option-price-rules.edit', $rule) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                        <form method="POST" action="{{ route('admin.option-price-rules.destroy', ['optionPriceRule' => $rule] + array_filter($filters, static fn ($value) => $value !== '')) }}" class="d-inline" onsubmit="return confirm(this.dataset.confirmMessage);"
+                                            data-confirm-message="Delete the price rule &quot;{{ $rule->rule_name }}&quot;{{ $rule->product_id === null ? ' for all products' : '' }}? Its conditions and price tiers will also be deleted.">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                        </form>
                                     </td>
                                 </tr>
                             @empty

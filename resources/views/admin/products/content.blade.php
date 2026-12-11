@@ -5,6 +5,7 @@
     $isCustomPageContent = ($contentEditorMode ?? 'product') === 'custom_page';
     $isGuideContent = ($contentEditorMode ?? 'product') === 'guide';
     $isCmsContent = $isProductDataContent || $isCustomPageContent || $isGuideContent;
+    $customTablePriceRules = $isCmsContent ? [] : \App\Support\CustomTablePrices::editorRules($product->id);
     $hasVisualEditor = true;
     $visualEditorPreviewRoute = match ($contentEditorMode ?? 'product') {
         'guide' => 'admin.guides.content.preview',
@@ -143,6 +144,7 @@
 <link rel="stylesheet" href="{{ asset('css/image-detail-pair.css') }}?v={{ filemtime(public_path('css/image-detail-pair.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/image-swatches.css') }}?v={{ filemtime(public_path('css/image-swatches.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/custom-table-business-days.css') }}?v={{ filemtime(public_path('css/custom-table-business-days.css')) }}">
+<script src="{{ asset('js/shipping-date-calculator.js') }}?v={{ filemtime(public_path('js/shipping-date-calculator.js')) }}"></script>
 <script defer src="{{ asset('js/custom-table-business-days.js') }}?v={{ filemtime(public_path('js/custom-table-business-days.js')) }}"></script>
 <link rel="stylesheet" href="{{ asset('css/heading-editor.css') }}?v={{ filemtime(public_path('css/heading-editor.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/button-group.css') }}?v={{ filemtime(public_path('css/button-group.css')) }}">
@@ -541,9 +543,44 @@
     box-shadow: inset 0 0 0 2px rgba(0, 123, 255, .15);
 }
 
+.rich-text-surface.flex-cell-rich-text-surface {
+    min-height: 64px;
+}
+
 .rich-text-surface img {
     max-width: 100%;
     height: auto;
+}
+
+.rich-text-surface table.rich-text-image-row {
+    width: 100%;
+    margin: 8px 0;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.rich-text-surface table.rich-text-image-row th,
+.rich-text-surface table.rich-text-image-row td {
+    padding: 5px;
+    border: 1px dashed #cbd3df;
+    text-align: center;
+    vertical-align: top;
+}
+
+.rich-text-surface table.rich-text-image-row th {
+    border-bottom: 0;
+}
+
+.rich-text-surface table.rich-text-image-row td {
+    border-top: 0;
+}
+
+.rich-text-surface table.rich-text-image-row td img {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
 }
 
 .rich-text-surface.is-image-drop-target {
@@ -1118,13 +1155,86 @@
 }
 
 .custom-table-preset-panel .custom-table-preset-name,
-.custom-table-preset-panel .custom-table-preset-select {
+.custom-table-preset-picker {
     flex: 1 1 280px;
     min-width: 180px;
 }
 
+.custom-table-preset-picker > summary {
+    cursor: pointer;
+    display: list-item;
+    height: auto;
+    overflow-wrap: anywhere;
+}
+
+.custom-table-preset-picker[open] {
+    flex-basis: 100%;
+}
+
+.custom-table-preset-menu {
+    display: grid;
+    grid-template-columns: minmax(125px, 1fr) minmax(0, 3fr);
+    gap: .75rem;
+    padding: .75rem;
+    background: #fff;
+}
+
+.custom-table-preset-list,
+.custom-table-preset-example {
+    min-width: 0;
+    max-height: 320px;
+    overflow: auto;
+}
+
+.custom-table-preset-option {
+    width: 100%;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.custom-table-preset-option:hover,
+.custom-table-preset-option:focus-visible,
+.custom-table-preset-option[aria-pressed="true"] {
+    background: #e8f2ff;
+}
+
+@media (max-width: 575px) {
+    .custom-table-preset-menu {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .custom-table-preset-list {
+        max-height: 150px;
+    }
+}
+
 .custom-table-preset-panel [data-custom-table-preset-action] {
     white-space: nowrap;
+}
+
+.flex-table-context-menu {
+    position: fixed;
+    z-index: 1060;
+    min-width: min(180px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    padding: 4px;
+    background: #fff;
+    border: 1px solid #d6dee8;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px #17283e26;
+}
+
+.flex-table-context-menu button {
+    display: block;
+    width: 100%;
+    padding: 5px 10px;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.flex-table-context-menu button:not(:disabled):hover,
+.flex-table-context-menu button:focus-visible {
+    background: #edf4ff;
 }
 
 
@@ -1438,6 +1548,7 @@
 
 .flex-table-preview.is-selecting .flex-table-preview-select-cell {
     display: block;
+    touch-action: none;
 }
 
 .flex-table-preview.is-selecting .flex-table-preview-input,
@@ -1549,6 +1660,8 @@
 }
 
 .flex-table-preview-days-dialog,
+.flex-table-preview-image-dialog,
+.flex-table-preview-style-dialog,
 .flex-table-preview-layout-dialog {
     padding: 20px;
     border: 1px solid #b8c5d5;
@@ -1556,7 +1669,9 @@
     color: inherit;
 }
 
-.flex-table-preview-days-dialog {
+.flex-table-preview-days-dialog,
+.flex-table-preview-height-dialog,
+.flex-table-preview-style-dialog {
     width: min(320px, calc(100% - 32px));
 }
 
@@ -1566,7 +1681,19 @@
     overflow-y: auto;
 }
 
+.flex-table-preview-image-dialog {
+    width: min(480px, calc(100% - 32px));
+}
+
+.flex-table-preview-image-dialog img {
+    max-width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+}
+
 .flex-table-preview-days-dialog::backdrop,
+.flex-table-preview-image-dialog::backdrop,
+.flex-table-preview-style-dialog::backdrop,
 .flex-table-preview-layout-dialog::backdrop {
     background: rgb(0 0 0 / 35%);
 }
@@ -1618,6 +1745,16 @@
 .flex-table-preview-input:focus {
     opacity: 1;
     outline: none;
+}
+
+.flex-table-preview-rich-content {
+    min-height: 1.5em;
+    cursor: text;
+}
+
+.flex-table-preview-rich-content:focus {
+    outline: 1px solid #0d6efd;
+    outline-offset: 2px;
 }
 
 .flex-table-preview-resize {
@@ -2042,6 +2179,7 @@
 <script src="https://cdn.ckeditor.com/ckeditor5/41.4.2/classic/ckeditor.js"></script>
 <script src="{{ asset('admin/js/custom-table-description-editor.js') }}?v={{ filemtime(public_path('admin/js/custom-table-description-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/heading-editor.js') }}?v={{ filemtime(public_path('admin/js/heading-editor.js')) }}"></script>
+<script src="{{ asset('admin/js/component-presets.js') }}?v={{ filemtime(public_path('admin/js/component-presets.js')) }}"></script>
 <script src="{{ asset('admin/js/button-group-editor.js') }}?v={{ filemtime(public_path('admin/js/button-group-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/youtube-tags-editor.js') }}?v={{ filemtime(public_path('admin/js/youtube-tags-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/price-matrix-editor.js') }}?v={{ filemtime(public_path('admin/js/price-matrix-editor.js')) }}"></script>
@@ -2050,11 +2188,12 @@
 <script src="{{ asset('admin/js/gallery-showcase-editor.js') }}?v={{ filemtime(public_path('admin/js/gallery-showcase-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/attachment-gallery-editor.js') }}?v={{ filemtime(public_path('admin/js/attachment-gallery-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/related-blogs-presets.js') }}?v={{ filemtime(public_path('admin/js/related-blogs-presets.js')) }}"></script>
-<script src="{{ asset('admin/js/usage-examples-editor.js') }}"></script>
+<script src="{{ asset('admin/js/usage-examples-editor.js') }}?v={{ filemtime(public_path('admin/js/usage-examples-editor.js')) }}"></script>
+<script src="{{ asset('admin/js/product-features-editor.js') }}?v={{ filemtime(public_path('admin/js/product-features-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/product-catalog-editor.js') }}"></script>
 <script src="{{ asset('admin/js/custom-faq-editor.js') }}"></script>
 <script src="{{ asset('admin/js/x-posts-editor.js') }}"></script>
-<script src="{{ asset('admin/js/product-details-price-editor.js') }}"></script>
+<script src="{{ asset('admin/js/product-details-price-editor.js') }}?v={{ filemtime(public_path('admin/js/product-details-price-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/text-link-download-editor.js') }}?v={{ filemtime(public_path('admin/js/text-link-download-editor.js')) }}"></script>
 
 @if ($hasVisualEditor)
@@ -2093,6 +2232,50 @@ document.addEventListener(
 
         const isProductDataContent =
             @json($isCmsContent);
+        const customTablePriceRules = @json($customTablePriceRules);
+        const customTableRulesById = new Map(customTablePriceRules.map(rule => [String(rule.id), rule]));
+        const customTablePriceFormatter = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+        const resolveProductPriceTier = (rule, rawQuantity) => {
+            const quantity = Number(rawQuantity);
+            if (!rule || !Number.isInteger(quantity) || quantity < 1) return null;
+
+            const tiers = Object.entries(rule.tiers).filter(([minimum]) => Number(minimum) <= quantity);
+            tiers.sort(([left], [right]) => Number(right) - Number(left));
+            const fixed = tiers.find(([, tier]) => tier.max_quantity != null && quantity <= tier.max_quantity);
+            const match = fixed ?? tiers.find(([, tier]) => tier.max_quantity == null);
+            return match?.[1] ?? null;
+        };
+
+        const resolveCustomTablePrice = (rule, rawQuantity, format = 'detailed', tax = 'with_tax') => {
+            const tier = resolveProductPriceTier(rule, rawQuantity);
+            if (!tier) return null;
+
+            const quantity = Number(rawQuantity);
+            const fixed = tier.max_quantity != null;
+            const beforeTax = Number(tier.unit_price);
+            const withTax = Number(tier.unit_price_with_tax);
+            const totalBeforeTax = fixed ? beforeTax : beforeTax * quantity;
+            const totalWithTax = fixed ? withTax : withTax * quantity;
+            const yen = value => customTablePriceFormatter.format(value) + '円';
+            if (format === 'unit_inline' || format === 'unit_two_lines') {
+                const withTaxLabel = yen(fixed ? totalWithTax : withTax);
+                const beforeTaxLabel = yen(fixed ? totalBeforeTax : beforeTax);
+                return format === 'unit_two_lines'
+                    ? `${withTaxLabel}\n${beforeTaxLabel}（税抜）`
+                    : `${withTaxLabel}（税抜${beforeTaxLabel}）`;
+            }
+            if (format === 'total_and_unit') {
+                const unit = tax === 'without_tax' ? beforeTax : withTax;
+                const total = '¥' + customTablePriceFormatter.format(tax === 'without_tax' ? totalBeforeTax : totalWithTax);
+                return fixed ? total : total + '\n@¥' + customTablePriceFormatter.format(unit);
+            }
+            return [
+                yen(totalWithTax),
+                fixed ? '-' : yen(withTax),
+                yen(totalBeforeTax) + '(税抜)',
+                fixed ? '-' : yen(beforeTax) + '(税抜)',
+            ].join('\n');
+        };
 
 
         const contentPageSuffix =
@@ -2135,6 +2318,7 @@ document.addEventListener(
         const customTablePresetStates = new Map();
         let customTablePresets = [];
         let customTablePresetsPromise = null;
+        const customTablePresetPreviewRequests = new Map();
         const customTablePresetsUrl = '/api/v1/admin/custom-table-presets';
 
 
@@ -2336,6 +2520,8 @@ document.addEventListener(
             'content_format',
             'text_format',
             'text_size',
+            'text_appearance',
+            'bubble_color',
             'open_in_modal',
             'main_image_action',
             'detail_image_action',
@@ -2642,17 +2828,19 @@ document.addEventListener(
 
             bindGalleryButtons();
             window.HeadingEditor.bind(csrf);
-            window.ButtonGroupEditor.bind(`${contentApiBase}/${productId}`, csrf, uploadSingleImageFile);
+            window.ButtonGroupEditor.bind(`${contentApiBase}/${productId}`, csrf, uploadSingleImageFile, requestComponentPreset);
             window.YoutubeTagsEditor.bind();
             window.PriceMatrixEditor.bind();
             window.ProductAnatomyEditor.bind(uploadSingleImageFile, sanitizeRichTextEditorHtml);
             window.GalleryShowcaseEditor.bind(uploadSingleImageFile);
             window.AttachmentGalleryEditor.bind(uploadSingleImageFile, csrf);
-            window.UsageExamplesEditor.bind(uploadSingleImageFile);
+            window.UsageExamplesEditor.bind(uploadSingleImageFile, requestComponentPreset);
+            window.ProductFeaturesEditor.bind(uploadSingleImageFile);
             window.ProductCatalogEditor.bind(uploadSingleImageFile, contentApiBase);
             window.CustomFaqEditor.bind(contentApiBase);
             window.XPostsEditor.bind();
-            window.ProductDetailsPriceEditor.bind();
+            window.ProductDetailsPriceEditor.bind(renderCustomTableRuleOptions, (ruleId, quantity) =>
+                resolveCustomTablePrice(customTableRulesById.get(ruleId), quantity, 'unit_inline'));
 
             bindMultiPhotoEditors();
 
@@ -2739,6 +2927,13 @@ document.addEventListener(
                             ?? ''
                         )}
 
+                        <div class="form-group">
+                            <label for="header-appearance-${escapeHtml(block.id)}">Title style</label>
+                            <select id="header-appearance-${escapeHtml(block.id)}" class="form-control product-field" data-block-id="${block.id}" data-field="title_appearance">
+                                <option value="default">Default</option>
+                                <option value="compact_bar" ${blockContent.title_appearance === 'compact_bar' ? 'selected' : ''}>Compact bar</option>
+                            </select>
+                        </div>
 
                         ${textInput(
                             block.id,
@@ -2839,7 +3034,7 @@ document.addEventListener(
 
 
                     fields = `
-                        ${window.ProductDetailsPriceEditor.render(block.id, blockContent)}
+                        ${window.ProductDetailsPriceEditor.render(block.id, blockContent, isProductDataContent ? null : renderCustomTableRuleOptions)}
                         <div data-pdp-legacy ${blockContent.price_table_enabled ? 'hidden' : ''}>
 
                         ${textInput(
@@ -3074,7 +3269,9 @@ document.addEventListener(
                             blockContent.content_format
                             ?? 'plain',
                             blockContent.text_size
-                            ?? 'normal'
+                            ?? 'normal',
+                            'content',
+                            blockContent
                         );
 
                     break;
@@ -3204,9 +3401,8 @@ document.addEventListener(
                         ${imageUploaderInput(
                             block.id,
                             'thumbnail_url',
-                            'Video Thumbnail',
-                            blockContent.thumbnail_url
-                            ?? '/products/img/rubber-production-yt.webp'
+                            'Video Thumbnail (optional)',
+                            blockContent.thumbnail_url ?? ''
                         )}
 
 
@@ -3606,6 +3802,10 @@ document.addEventListener(
                     fields = window.UsageExamplesEditor.render(block.id, blockContent, @json(\App\Support\UsageExamplesContent::defaults()));
                     break;
 
+                case 'product_features':
+                    fields = window.ProductFeaturesEditor.render(block.id, blockContent, @json(\App\Support\ProductFeaturesContent::DEFAULT_NUMBER_COLOR));
+                    break;
+
                 case 'product_catalog':
                     fields = window.ProductCatalogEditor.render(block.id, blockContent, @json(\App\Support\ProductCatalogContent::defaults()));
                     break;
@@ -3631,7 +3831,8 @@ document.addEventListener(
                     break;
 
                 case 'price_matrix':
-                    fields = window.PriceMatrixEditor.render(block.id, blockContent, @json(\App\Support\PriceMatrixContent::defaults()));
+                    fields = window.PriceMatrixEditor.render(block.id, blockContent, @json(\App\Support\PriceMatrixContent::defaults()),
+                        isProductDataContent ? null : {rules: customTablePriceRules, taxDisplay: @json($product->price_display_type ?? 'with_tax'), resolveTier: resolveProductPriceTier});
                     break;
 
                 case 'price_accordion':
@@ -3969,8 +4170,166 @@ document.addEventListener(
         */
 
         const optionCardGridStore = new Map();
+        const optionCardGridPresetsUrl = '/api/v1/admin/option-card-grid-presets';
+        let optionCardGridPresets = [];
+        let optionCardGridPresetListRequest;
+
+        function renderOptionCardGridPresets()
+        {
+            return `
+                <div class="border rounded bg-light p-3 mb-3" data-option-grid-presets>
+                    <strong>Reusable OptionCardGrid presets</strong>
+                    <div class="input-group mt-2">
+                        <input class="form-control" data-option-grid-preset-name maxlength="150" placeholder="Preset name" aria-label="OptionCardGrid preset name">
+                        <div class="input-group-append">
+                            <button type="button" class="btn btn-outline-primary" data-option-grid-preset-action="save">Save as preset</button>
+                        </div>
+                    </div>
+                    <div class="flex-table-topbar-actions mt-2">
+                        <select class="form-control flex-fill w-auto" data-option-grid-preset-select aria-label="Saved OptionCardGrid presets"></select>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-option-grid-preset-action="load" disabled>Load</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-option-grid-preset-action="update" disabled>Update</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-option-grid-preset-action="delete" disabled>Delete</button>
+                    </div>
+                    <small class="text-muted d-block mt-2">Presets include the title, intro, tabs, cards, images, and links. Load a copy, then save the product content to apply it.</small>
+                    <div class="small mt-1" data-option-grid-preset-status role="status" aria-live="polite"></div>
+                </div>`;
+        }
+
+        function syncOptionCardGridPresetControls(panel)
+        {
+            const select = panel.querySelector('[data-option-grid-preset-select]');
+            const busy = panel.getAttribute('aria-busy') === 'true';
+            select.disabled = busy;
+            panel.querySelectorAll('[data-option-grid-preset-action]').forEach(button => {
+                button.disabled = busy || (button.dataset.optionGridPresetAction !== 'save' && !select.value);
+            });
+        }
+
+        function updateOptionCardGridPresetList(panel, selectedId)
+        {
+            const select = panel.querySelector('[data-option-grid-preset-select]');
+            const selected = selectedId ?? select.value;
+            select.replaceChildren(new Option('Choose a saved preset...', ''),
+                ...optionCardGridPresets.map(preset => new Option(preset.name, String(preset.id))));
+            select.value = optionCardGridPresets.some(preset => String(preset.id) === selected) ? selected : '';
+            syncOptionCardGridPresetControls(panel);
+        }
+
+        function refreshOptionCardGridPresetPanels(activePanel, selectedId)
+        {
+            optionCardGridPresets.sort((left, right) => left.name.localeCompare(right.name));
+            document.querySelectorAll('[data-option-grid-presets]').forEach(panel =>
+                updateOptionCardGridPresetList(panel, panel === activePanel ? selectedId : undefined));
+        }
+
+        function loadOptionCardGridPresets()
+        {
+            if (!optionCardGridPresetListRequest) {
+                optionCardGridPresetListRequest = requestComponentPreset(optionCardGridPresetsUrl)
+                    .then(presets => {
+                        optionCardGridPresets = presets;
+                        refreshOptionCardGridPresetPanels();
+                    })
+                    .catch(error => {
+                        optionCardGridPresetListRequest = null;
+                        throw error;
+                    });
+            }
+            return optionCardGridPresetListRequest;
+        }
+
+        function bindOptionCardGridPresets(container, blockId)
+        {
+            const panel = container.querySelector('[data-option-grid-presets]');
+            if (panel.dataset.bound) return;
+            panel.dataset.bound = '1';
+            const select = panel.querySelector('[data-option-grid-preset-select]');
+            const name = panel.querySelector('[data-option-grid-preset-name]');
+            const status = panel.querySelector('[data-option-grid-preset-status]');
+            const message = (text, isError = false) => {
+                status.textContent = text;
+                status.classList.toggle('text-danger', isError);
+            };
+
+            updateOptionCardGridPresetList(panel);
+            loadOptionCardGridPresets().catch(error => message(error.message, true));
+            select.addEventListener('change', () => syncOptionCardGridPresetControls(panel));
+            panel.addEventListener('click', async event => {
+                const button = event.target.closest('[data-option-grid-preset-action]');
+                if (!button || button.disabled) return;
+                const action = button.dataset.optionGridPresetAction;
+                const id = select.value;
+                const selected = optionCardGridPresets.find(preset => String(preset.id) === id);
+                const presetName = name.value.trim();
+                if (action !== 'save' && !selected) return;
+                if (action === 'save' && !presetName) {
+                    message('Enter a preset name.', true);
+                    name.focus();
+                    return;
+                }
+                if (action === 'load' && !confirm(`Replace this block with "${selected.name}"?`)) return;
+                if (action === 'update' && !confirm(`Update preset "${selected.name}"?`)) return;
+                if (action === 'delete' && !confirm(`Delete preset "${selected.name}"?`)) return;
+
+                panel.setAttribute('aria-busy', 'true');
+                syncOptionCardGridPresetControls(panel);
+                message('Working…');
+                try {
+                    await loadOptionCardGridPresets();
+                    const endpoint = id ? `${optionCardGridPresetsUrl}/${id}` : optionCardGridPresetsUrl;
+                    if (action === 'load') {
+                        const preset = await requestComponentPreset(endpoint);
+                        if (container.isConnected) {
+                            optionCardGridStore.set(blockId, normalizeOptionCardGridContent(preset.content_json));
+                            rerenderOptionCardGrid(blockId);
+                            container.dispatchEvent(new Event('change', {bubbles: true}));
+                        }
+                        message('Preset loaded. Save the product content to apply it.');
+                    } else if (action === 'delete') {
+                        await requestComponentPreset(endpoint, 'DELETE');
+                        optionCardGridPresets = optionCardGridPresets.filter(preset => String(preset.id) !== id);
+                        refreshOptionCardGridPresetPanels(panel, '');
+                        message('Preset deleted.');
+                    } else {
+                        const preset = await requestComponentPreset(action === 'save' ? optionCardGridPresetsUrl : endpoint,
+                            action === 'save' ? 'POST' : 'PUT', {
+                                name: presetName || selected.name,
+                                content: collectOptionCardGridData(blockId),
+                            });
+                        optionCardGridPresets = optionCardGridPresets.filter(item => item.id !== preset.id);
+                        optionCardGridPresets.push({id: preset.id, name: preset.name});
+                        refreshOptionCardGridPresetPanels(panel, String(preset.id));
+                        name.value = '';
+                        message('Preset saved. Available in other OptionCardGrid blocks.');
+                    }
+                } catch (error) {
+                    message(error.message, true);
+                } finally {
+                    panel.removeAttribute('aria-busy');
+                    syncOptionCardGridPresetControls(panel);
+                }
+            });
+        }
 
         let optionTabCounter = 1;
+        function optionCardGridPriceWithTax(value)
+        {
+            const symbols = {'＋': '+', '－': '-', '，': ',', '￥': '¥', '（': '(', '）': ')', '　': ' '};
+            const price = String(value ?? '')
+                .replace(/[０-９]/g, digit => String(digit.charCodeAt(0) - 0xFF10))
+                .replace(/[＋－，￥（）　]/g, symbol => symbols[symbol])
+                .trim();
+            const match = price.match(/^([+-]?)\s*¥?\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\s*円?\s*(?:\(税抜\))?$/u);
+            if (!match) return '';
+
+            const digits = match[2].replaceAll(',', '');
+            if (digits.length > 12) return '';
+            const base = Number(match[1] + digits);
+            const withTax = base + Math.floor(base / 10);
+            return (withTax >= 0 ? '+' : '') + withTax.toLocaleString('ja-JP') + '円';
+        }
+
         function generateOptionTabId()
         {
             return 'tab_' + Date.now() + '_' + (optionTabCounter++);
@@ -3989,12 +4348,12 @@ document.addEventListener(
                         { image_url: '/products/images/HM_part1.webp', title: '通常松葉+カニカン', price: '+0円', zoom_url: '/products/images/HM_part1.webp' },
                         { image_url: '/products/images/HM_part2.webp', title: 'ゴム松葉+カニカン', price: '+0円', zoom_url: '/products/images/HM_part2.webp' },
                         { image_url: '/products/images/HM_part14.webp', title: 'ボールチェーンシルバー', price: '+0円', zoom_url: '/products/images/HM_part14.webp' },
-                        { image_url: '/products/images/HM_part3.webp', title: '通常松葉+カニカン+スマホプラグ', price: '+11円', zoom_url: '/products/images/HM_part3.webp' },
-                        { image_url: '/products/images/HM_part9.webp', title: 'ボールチェーン黄色', price: '+11円', zoom_url: '/products/images/HM_part9.webp' },
-                        { image_url: '/products/images/HM_part10.webp', title: 'ボールチェーン赤色', price: '+11円', zoom_url: '/products/images/HM_part10.webp' },
-                        { image_url: '/products/images/HM_part11.webp', title: 'ボールチェーン青色', price: '+11円', zoom_url: '/products/images/HM_part11.webp' },
-                        { image_url: '/products/images/HM_part12.webp', title: 'ボールチェーンピンク色', price: '+11円', zoom_url: '/products/images/HM_part12.webp' },
-                        { image_url: '/products/images/HM_part13.webp', title: 'ボールチェーン緑色', price: '+11円', zoom_url: '/products/images/HM_part13.webp' }
+                        { image_url: '/products/images/HM_part3.webp', title: '通常松葉+カニカン+スマホプラグ', price: '+10円', zoom_url: '/products/images/HM_part3.webp' },
+                        { image_url: '/products/images/HM_part9.webp', title: 'ボールチェーン黄色', price: '+10円', zoom_url: '/products/images/HM_part9.webp' },
+                        { image_url: '/products/images/HM_part10.webp', title: 'ボールチェーン赤色', price: '+10円', zoom_url: '/products/images/HM_part10.webp' },
+                        { image_url: '/products/images/HM_part11.webp', title: 'ボールチェーン青色', price: '+10円', zoom_url: '/products/images/HM_part11.webp' },
+                        { image_url: '/products/images/HM_part12.webp', title: 'ボールチェーンピンク色', price: '+10円', zoom_url: '/products/images/HM_part12.webp' },
+                        { image_url: '/products/images/HM_part13.webp', title: 'ボールチェーン緑色', price: '+10円', zoom_url: '/products/images/HM_part13.webp' }
                     ]
                 },
                 {
@@ -4121,7 +4480,8 @@ document.addEventListener(
 
             return `
                 <div class="option-card-grid-container" data-option-grid-block="${block.id}">
-                    ${renderOptionCardGridInner(block.id, data)}
+                    ${renderOptionCardGridPresets()}
+                    <div data-option-grid-fields>${renderOptionCardGridInner(block.id, data)}</div>
                 </div>
             `;
         }
@@ -4272,9 +4632,15 @@ document.addEventListener(
                                         <input type="text" class="form-control form-control-sm part-field-title" data-block-id="${blockId}" data-tab-index="${tabIndex}" data-item-index="${itemIdx}" value="${escapeHtml(item.title)}" placeholder="通常松葉+カニカン">
                                     </div>
 
-                                    <div class="form-group mb-1">
-                                        <label class="small text-muted mb-0 font-weight-bold">Price Badge:</label>
-                                        <input type="text" class="form-control form-control-sm part-field-price" data-block-id="${blockId}" data-tab-index="${tabIndex}" data-item-index="${itemIdx}" value="${escapeHtml(item.price)}" placeholder="+0円 or +11円">
+                                    <div class="form-row">
+                                        <div class="form-group col-sm-6 mb-1">
+                                            <label class="small text-muted mb-0 font-weight-bold">Price before tax (JPY)</label>
+                                            <input type="text" class="form-control form-control-sm part-field-price" data-block-id="${blockId}" data-tab-index="${tabIndex}" data-item-index="${itemIdx}" value="${escapeHtml(item.price)}" placeholder="10 or +10円" aria-label="Price before tax">
+                                        </div>
+                                        <div class="form-group col-sm-6 mb-1">
+                                            <label class="small text-muted mb-0 font-weight-bold">Price including 10% tax</label>
+                                            <input type="text" class="form-control form-control-sm part-field-price-with-tax" value="${escapeHtml(optionCardGridPriceWithTax(item.price))}" placeholder="—" readonly aria-label="Price including 10% tax">
+                                        </div>
                                     </div>
 
                                     <div class="form-group mb-1">
@@ -4419,7 +4785,7 @@ document.addEventListener(
             const container = document.querySelector(`.option-card-grid-container[data-option-grid-block="${blockId}"]`);
             if (!container) return;
             const data = optionCardGridStore.get(blockId);
-            container.innerHTML = renderOptionCardGridInner(blockId, data);
+            container.querySelector('[data-option-grid-fields]').innerHTML = renderOptionCardGridInner(blockId, data);
             bindOptionCardGridEvents(container, blockId);
             bindLinkUrlPickers();
         }
@@ -4596,6 +4962,7 @@ document.addEventListener(
                     const itemIdx = Number(this.dataset.itemIndex);
                     if (data.tabs[tabIdx]?.items?.[itemIdx]) {
                         data.tabs[tabIdx].items[itemIdx].price = this.value;
+                        this.closest('.form-row').querySelector('.part-field-price-with-tax').value = optionCardGridPriceWithTax(this.value);
                     }
                 });
             });
@@ -4969,6 +5336,7 @@ document.addEventListener(
 
                         if (blockId) {
                             bindOptionCardGridEvents(container, blockId);
+                            bindOptionCardGridPresets(container, blockId);
                         }
 
                     }
@@ -5340,9 +5708,6 @@ document.addEventListener(
         function renderCustomTablePresetPanel(blockId)
         {
             const state = customTablePresetStates.get(String(blockId)) || {id:'', name:'', status:'', error:''};
-            const options = customTablePresets.map(preset =>
-                `<option value="${preset.id}" ${String(preset.id)===String(state.id)?'selected':''}>${escapeHtml(preset.name)}</option>`
-            ).join('');
 
             return `
                 <div class="custom-table-preset-panel border rounded p-3 mb-3" data-custom-table-preset-panel>
@@ -5352,9 +5717,13 @@ document.addEventListener(
                         <button type="button" class="btn btn-sm btn-outline-primary" data-custom-table-preset-action="save">Save as preset</button>
                     </div>
                     <div class="flex-table-topbar-actions mt-2">
-                        <select class="form-control custom-table-preset-select" aria-label="Saved Custom Table presets">
-                            <option value="">Choose a saved preset...</option>${options}
-                        </select>
+                        <details class="custom-table-preset-picker">
+                            <summary class="form-control">${escapeHtml(customTablePresetLabel(state))}</summary>
+                            <div class="custom-table-preset-menu border rounded mt-1">
+                                <div class="custom-table-preset-list" role="group" aria-label="Saved Custom Table presets">${renderCustomTablePresetOptions(state)}</div>
+                                <div class="custom-table-preset-example" aria-live="polite">Hover over or focus a preset to preview it.</div>
+                            </div>
+                        </details>
                         <button type="button" class="btn btn-sm btn-outline-primary" data-custom-table-preset-action="load" ${state.id ? '' : 'disabled'}>Load</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-custom-table-preset-action="update" ${state.id ? '' : 'disabled'}>Update</button>
                         <button type="button" class="btn btn-sm btn-outline-danger" data-custom-table-preset-action="delete" ${state.id ? '' : 'disabled'}>Delete</button>
@@ -5373,9 +5742,12 @@ document.addEventListener(
         |--------------------------------------------------------------------------
         */
 
-        function flexibleTableBusinessDaysSettings(content) {
+        function flexibleTableSettings(content) {
             return {
+                typography: content.typography === 'quantity_price' ? 'quantity_price' : 'default',
                 description: String(content.description ?? ''),
+                pin_first_column: Boolean(content.pin_first_column ?? false),
+                calculate_shipping_dates: Boolean(content.calculate_shipping_dates ?? false),
                 enable_business_days_switch: Boolean(content.enable_business_days_switch ?? false),
                 business_days_label: String(content.business_days_label ?? '営業日数を表示'),
                 business_days_group: String(content.business_days_group ?? '').trim(),
@@ -5412,7 +5784,7 @@ document.addEventListener(
             ) {
 
                 return {
-                    ...flexibleTableBusinessDaysSettings(content),
+                    ...flexibleTableSettings(content),
 
                     title:
                         String(
@@ -5524,7 +5896,7 @@ document.addEventListener(
 
 
             return {
-                    ...flexibleTableBusinessDaysSettings(content),
+                    ...flexibleTableSettings(content),
 
                 title:
                     String(
@@ -5583,6 +5955,16 @@ document.addEventListener(
         {
             return {
                 business_days: cell?.business_days === null || cell?.business_days === undefined ? '' : String(cell.business_days),
+                calculate_shipping_date: Boolean(cell?.calculate_shipping_date ?? false),
+                price_rule_id: String(cell?.price_rule_id || ''),
+                price_quantity: String(cell?.price_quantity || ''),
+                price_display_format: ['unit_inline', 'unit_two_lines', 'total_and_unit'].includes(cell?.price_display_format) ? cell.price_display_format : 'detailed',
+                price_display_tax: cell?.price_display_tax === 'without_tax' ? 'without_tax' : 'with_tax',
+                modal_image_url: String(cell?.modal_image_url ?? ''),
+                modal_image_label: String(cell?.modal_image_label ?? ''),
+                content_format: cell?.content_format === 'html' ? 'html' : 'plain',
+                font_size: Number.isInteger(Number(cell?.font_size)) && Number(cell.font_size) >= 8 && Number(cell.font_size) <= 72
+                    ? Number(cell.font_size) : null,
 
                 id:
                     String(
@@ -5643,10 +6025,8 @@ document.addEventListener(
                         ? cell.vertical_align
                         : 'middle',
 
-                bold:
-                    Boolean(
-                        cell?.bold
-                    ),
+                font_weight: [400, 600, 700].includes(Number(cell?.font_weight))
+                    ? Number(cell.font_weight) : (cell?.bold ? 700 : 400),
 
                 padding:
                     normalizeFlexPadding(
@@ -5691,8 +6071,7 @@ document.addEventListener(
                 vertical_align:
                     'middle',
 
-                bold:
-                    false,
+                font_weight: 400,
 
                 padding:
                     8,
@@ -5823,8 +6202,16 @@ document.addEventListener(
 
 
                 <div class="form-group"><label>Description</label><textarea class="form-control flex-table-description" rows="4" maxlength="50000">${escapeHtml(data.description)}</textarea><small class="text-muted">Displayed above the table. When enabled, the business days switch appears to its right.</small></div>
+                <label class="form-group d-block">Table typography
+                    <select class="form-control flex-table-typography">
+                        <option value="default">Default</option>
+                        <option value="quantity_price" ${data.typography === 'quantity_price' ? 'selected' : ''}>Quantity price table</option>
+                    </select>
+                </label>
+                <label class="d-block mb-3"><input type="checkbox" class="flex-table-pin-first-column" ${data.pin_first_column ? 'checked' : ''}> Pin first column when scrolling horizontally</label>
                 <fieldset class="border rounded p-3 mb-3">
-                    <legend class="h6 w-auto px-1">Business days display</legend>
+                    <legend class="h6 w-auto px-1">Shipping dates and business days</legend>
+                    <label class="d-block"><input type="checkbox" class="flex-table-calculate-shipping-dates" ${data.calculate_shipping_dates ? 'checked' : ''}> Enable calculated shipping dates</label>
                     <label class="d-block"><input type="checkbox" class="flex-table-days-enabled" ${data.enable_business_days_switch?'checked':''}> Enable business days switch on the storefront</label>
                     <div class="form-group"><label>Switch label</label><input class="form-control flex-table-days-label" maxlength="255" value="${escapeHtml(data.business_days_label)}"></div>
                     <div class="form-group">
@@ -5833,7 +6220,7 @@ document.addEventListener(
                         <small class="text-muted">Use the same group name on each table. Enable the storefront switch on the table where it should appear. Leave blank for an independent switch.</small>
                     </div>
                     <label class="d-block"><input type="checkbox" class="flex-table-days-default" ${data.show_business_days?'checked':''}> Show business days by default</label>
-                    <small class="text-muted">Enter the date in Content and the number of business days in the separate Business days field for each delivery cell. The switch only hides the day count. Dates and prices stay visible.</small>
+                    <small class="text-muted">Use the calendar icon on a preview cell to enter business days and choose whether to calculate its shipping date. The storefront switch only hides the day count.</small>
                 </fieldset>
                 <div
                     class="flex-table-preview"
@@ -6372,25 +6759,41 @@ document.addEventListener(
                     </div>
 
 
-                    <div class="form-group">
-
-                        <label>
-                            Content
-                        </label>
-
-                        <textarea
-                            class="
-                                form-control
-                                flex-cell-field
-                            "
-                            data-field="content"
-                            rows="2"
-                        >${escapeHtml(
-                            cell.content
-                        )}</textarea>
-
-                    </div>
+                    ${richTextEditor(blockId, cell.content, cell.content_format, 'normal', 'content', null, true)}
+                    <input type="hidden" class="flex-cell-field" data-field="modal_image_url" value="${escapeHtml(cell.modal_image_url ?? '')}">
+                    <input type="hidden" class="flex-cell-field" data-field="modal_image_label" value="${escapeHtml(cell.modal_image_label ?? '')}">
+                    ${!isProductDataContent ? `
+                        <div class="form-row">
+                            <label class="form-group col-md-5">
+                                Price source
+                                <select class="form-control flex-cell-field" data-field="price_rule_id">
+                                    ${renderCustomTableRuleOptions(cell.price_rule_id, 'Manual')}
+                                </select>
+                            </label>
+                            <label class="form-group col-md-3">
+                                Price quantity
+                                <input class="form-control flex-cell-field" data-field="price_quantity" type="number" min="1" max="1000000000" step="1" value="${escapeHtml(cell.price_quantity ?? '')}">
+                            </label>
+                            <label class="form-group col-md-4" data-custom-table-price-format ${cell.price_rule_id ? '' : 'hidden'}>
+                                Price display format
+                                <select class="form-control flex-cell-field" data-field="price_display_format">
+                                    <option value="detailed">Detailed (4 lines)</option>
+                                    <option value="unit_inline" ${cell.price_display_format === 'unit_inline' ? 'selected' : ''}>Unit price with tax breakdown</option>
+                                    <option value="unit_two_lines" ${cell.price_display_format === 'unit_two_lines' ? 'selected' : ''}>Unit price with tax breakdown (2 lines)</option>
+                                    <option value="total_and_unit" ${cell.price_display_format === 'total_and_unit' ? 'selected' : ''}>Total and unit price (2 lines)</option>
+                                </select>
+                            </label>
+                            <label class="form-group col-md-4" data-custom-table-price-tax ${cell.price_rule_id && cell.price_display_format === 'total_and_unit' ? '' : 'hidden'}>
+                                Tax display
+                                <select class="form-control flex-cell-field" data-field="price_display_tax">
+                                    <option value="with_tax">With tax</option>
+                                    <option value="without_tax" ${cell.price_display_tax === 'without_tax' ? 'selected' : ''}>Without tax</option>
+                                </select>
+                            </label>
+                        </div>
+                    ` : ''}
                     <div class="form-group"><label>Business days (optional)</label><div class="input-group"><input type="number" min="0" max="3650" step="1" class="form-control flex-cell-field" data-field="business_days" value="${escapeHtml(cell.business_days ?? '')}" placeholder="e.g. 10"><div class="input-group-append"><span class="input-group-text">日</span></div></div><small class="text-muted">Leave blank for price and heading cells. Enter a whole number; 0 is allowed.</small></div>
+                    <label class="d-block"><input type="checkbox" class="flex-cell-field" data-field="calculate_shipping_date" ${cell.calculate_shipping_date ? 'checked' : ''}> Calculate shipping date when enabled for this table</label>
 
 
 
@@ -6657,28 +7060,15 @@ document.addEventListener(
                                     Font
                                 </label>
 
+                                <input type="number" class="form-control flex-cell-field" data-field="font_size"
+                                    min="8" max="72" step="1" aria-label="Font size in pixels" placeholder="Default size"
+                                    value="${cell.font_size ?? ''}">
 
-                                <div class="form-check mt-2">
-
-                                    <input
-                                        type="checkbox"
-                                        class="
-                                            form-check-input
-                                            flex-cell-field
-                                        "
-                                        data-field="bold"
-                                        ${
-                                            cell.bold
-                                            ? 'checked'
-                                            : ''
-                                        }
-                                    >
-
-                                    <label class="form-check-label">
-                                        Bold
-                                    </label>
-
-                                </div>
+                                <select class="form-control flex-cell-field mt-2" data-field="font_weight" aria-label="Font weight">
+                                    <option value="400" ${cell.font_weight === 400 ? 'selected' : ''}>Normal</option>
+                                    <option value="600" ${cell.font_weight === 600 ? 'selected' : ''}>Semi-bold</option>
+                                    <option value="700" ${cell.font_weight === 700 ? 'selected' : ''}>Bold</option>
+                                </select>
 
                             </div>
 
@@ -7220,7 +7610,7 @@ document.addEventListener(
         |--------------------------------------------------------------------------
         */
 
-        async function customTablePresetRequest(url, method = 'GET', body = null)
+        async function requestComponentPreset(url, method = 'GET', body = null)
         {
             const response = await fetch(url, {
                 method,
@@ -7241,19 +7631,83 @@ document.addEventListener(
         }
 
 
+        function customTablePresetLabel(state)
+        {
+            return customTablePresets.find(preset => String(preset.id) === String(state.id))?.name ?? 'Choose a saved preset...';
+        }
+
+        function renderCustomTablePresetOptions(state)
+        {
+            return customTablePresets.map(preset => `
+                <button type="button" class="btn btn-sm custom-table-preset-option"
+                    data-custom-table-preset-id="${escapeHtml(String(preset.id))}"
+                    aria-pressed="${String(preset.id) === String(state.id)}">${escapeHtml(preset.name)}</button>
+            `).join('') || '<p class="small text-muted mb-0">No saved presets.</p>';
+        }
+
+        async function showCustomTablePresetExample(picker, option)
+        {
+            const example = picker.querySelector('.custom-table-preset-example');
+            const id = option.dataset.customTablePresetId;
+            if (example.dataset.presetId === id) return;
+
+            example.dataset.presetId = id;
+            example.textContent = 'Loading preview…';
+            let request = customTablePresetPreviewRequests.get(id);
+            if (!request) {
+                request = requestComponentPreset(`${customTablePresetsUrl}/${id}`);
+                customTablePresetPreviewRequests.set(id, request);
+            }
+
+            const isCurrent = () => picker.isConnected && example.dataset.presetId === id;
+            try {
+                const preset = await request;
+                if (!isCurrent()) return;
+                const table = normalizeFlexibleTableContent(preset.content_json || {});
+                const layout = buildFlexibleTableLayout(table);
+                const cellStarts = new Map(layout.placements.map(cell => [`${cell.rowIndex}:${cell.cellIndex}`, cell.startUnit]));
+                example.innerHTML = `
+                    <strong class="d-block mb-2">${escapeHtml(preset.name)}</strong>
+                    ${table.title ? `<div class="store-custom-table-title">${escapeHtml(table.title)}</div>` : ''}
+                    <div class="store-custom-table-description mb-2" ${table.description ? '' : 'hidden'}></div>
+                    <div class="store-table-scroll ${table.pin_first_column ? 'store-table-scroll--pinned' : ''}" tabindex="0" aria-label="Preset table preview">
+                        <table class="store-custom-table ${table.typography === 'quantity_price' ? 'store-custom-table--quantity-price' : ''}" style="--custom-table-cells-per-row: ${Math.max(1, ...table.rows.map(row => row.cells.length))}">
+                            <colgroup><col span="${FLEX_TABLE_TOTAL_UNITS}" style="width: 0.5%"></colgroup>
+                            <tbody>${table.rows.map((row, rowIndex) => `
+                                <tr style="height: ${row.height > 0 ? row.height + 'px' : 'auto'}">
+                                    ${row.cells.map((cell, cellIndex) => renderFlexibleTablePreviewCell(row, cell, rowIndex, cellIndex, table, {
+                                        start: cellStarts.get(`${rowIndex}:${cellIndex}`),
+                                    }, true)).join('')}
+                                </tr>`).join('')}</tbody>
+                        </table>
+                    </div>
+                    <div class="small text-danger" data-preview-shipping-status hidden></div>`;
+                if (table.description) {
+                    renderFlexibleTablePreviewDescription(example.querySelector('.store-custom-table-description'), table.description);
+                }
+                renderFlexibleTableShippingDates(example);
+            } catch {
+                if (customTablePresetPreviewRequests.get(id) === request) customTablePresetPreviewRequests.delete(id);
+                if (!isCurrent()) return;
+                delete example.dataset.presetId;
+                example.textContent = 'Could not load the preset preview.';
+            }
+        }
+
         function updateCustomTablePresetSelectors()
         {
             document.querySelectorAll('.flex-table-editor').forEach(editor => {
                 const blockId = String(editor.dataset.flexTableBlock);
                 const state = customTablePresetStates.get(blockId) || {id:'', name:'', status:'', error:''};
                 customTablePresetStates.set(blockId, state);
-                const select = editor.querySelector('.custom-table-preset-select');
-                if (!select) return;
-                select.innerHTML = '<option value="">Choose a saved preset...</option>' + customTablePresets.map(preset =>
-                    `<option value="${preset.id}">${escapeHtml(preset.name)}</option>`
-                ).join('');
+                const picker = editor.querySelector('.custom-table-preset-picker');
+                if (!picker) return;
                 if (!customTablePresets.some(preset => String(preset.id) === String(state.id))) state.id = '';
-                select.value = state.id || '';
+                picker.querySelector('summary').textContent = customTablePresetLabel(state);
+                picker.querySelector('.custom-table-preset-list').innerHTML = renderCustomTablePresetOptions(state);
+                const example = picker.querySelector('.custom-table-preset-example');
+                delete example.dataset.presetId;
+                example.textContent = 'Hover over or focus a preset to preview it.';
                 editor.querySelectorAll('[data-custom-table-preset-action]').forEach(control => {
                     control.disabled = control.dataset.customTablePresetAction !== 'save' && !state.id;
                 });
@@ -7263,9 +7717,12 @@ document.addEventListener(
 
         function loadCustomTablePresets(force = false)
         {
-            if (force) customTablePresetsPromise = null;
+            if (force) {
+                customTablePresetsPromise = null;
+                customTablePresetPreviewRequests.clear();
+            }
             if (!customTablePresetsPromise) {
-                customTablePresetsPromise = customTablePresetRequest(customTablePresetsUrl)
+                customTablePresetsPromise = requestComponentPreset(customTablePresetsUrl)
                     .then(data => { customTablePresets = data || []; updateCustomTablePresetSelectors(); return customTablePresets; })
                     .catch(reason => { customTablePresetsPromise = null; throw reason; });
             }
@@ -7295,18 +7752,38 @@ document.addEventListener(
                 editor.addEventListener('input', event => {
                     if (event.target.matches('.custom-table-preset-name')) customTablePresetStates.get(blockId).name = event.target.value;
                 });
-                editor.addEventListener('change', event => {
-                    if (event.target.matches('.custom-table-preset-select')) {
-                        customTablePresetStates.get(blockId).id = event.target.value;
-                        editor.querySelectorAll('[data-custom-table-preset-action="load"], [data-custom-table-preset-action="update"], [data-custom-table-preset-action="delete"]').forEach(control => control.disabled = !event.target.value);
-                    }
+                const previewOption = event => {
+                    const option = event.target.closest('[data-custom-table-preset-id]');
+                    if (option) showCustomTablePresetExample(option.closest('.custom-table-preset-picker'), option);
+                };
+                editor.addEventListener('pointerover', previewOption);
+                editor.addEventListener('focusin', previewOption);
+                editor.addEventListener('keydown', event => {
+                    const picker = event.target.closest('.custom-table-preset-picker[open]');
+                    if (event.key !== 'Escape' || !picker) return;
+                    event.preventDefault();
+                    picker.open = false;
+                    picker.querySelector('summary').focus();
                 });
                 editor.addEventListener('click', async event => {
+                    const option = event.target.closest('[data-custom-table-preset-id]');
+                    if (option) {
+                        const state = customTablePresetStates.get(blockId);
+                        const picker = option.closest('.custom-table-preset-picker');
+                        const summary = picker.querySelector('summary');
+                        state.id = option.dataset.customTablePresetId;
+                        summary.textContent = customTablePresetLabel(state);
+                        picker.querySelectorAll('[data-custom-table-preset-id]').forEach(item =>
+                            item.setAttribute('aria-pressed', String(item === option)));
+                        editor.querySelectorAll('[data-custom-table-preset-action]').forEach(control => control.disabled = false);
+                        picker.open = false;
+                        summary.focus();
+                        return;
+                    }
                     const button = event.target.closest('[data-custom-table-preset-action]');
                     if (!button || button.disabled) return;
                     const state = customTablePresetStates.get(blockId);
                     const action = button.dataset.customTablePresetAction;
-                    state.id = editor.querySelector('.custom-table-preset-select')?.value || state.id;
                     state.name = editor.querySelector('.custom-table-preset-name')?.value || '';
                     const selected = customTablePresets.find(preset => String(preset.id) === String(state.id));
                     if (action !== 'save' && !selected) { setCustomTablePresetMessage(editor, '', 'Choose a saved preset first.'); return; }
@@ -7327,7 +7804,7 @@ document.addEventListener(
                     try {
                         await loadCustomTablePresets();
                         if (action === 'save' || action === 'update') {
-                            const result = await customTablePresetRequest(
+                            const result = await requestComponentPreset(
                                 action === 'save' ? customTablePresetsUrl : `${customTablePresetsUrl}/${state.id}`,
                                 action === 'save' ? 'POST' : 'PUT',
                                 {name: state.name.trim() || selected.name, content: data}
@@ -7339,14 +7816,14 @@ document.addEventListener(
                             await loadCustomTablePresets(true);
                             setCustomTablePresetMessage(editor, 'Preset saved and available in other tables.', '');
                         } else if (action === 'load') {
-                            const result = await customTablePresetRequest(`${customTablePresetsUrl}/${state.id}`);
+                            const result = await requestComponentPreset(`${customTablePresetsUrl}/${state.id}`);
                             const table = normalizeFlexibleTableContent(result.content_json || {});
                             state.name = '';
                             setCustomTablePresetMessage(editor, 'Preset loaded. Save the product content to apply it.', '');
                             rerenderFlexibleTable(blockId, table);
                             editor.dispatchEvent(new Event('change', {bubbles:true}));
                         } else if (action === 'delete') {
-                            await customTablePresetRequest(`${customTablePresetsUrl}/${state.id}`, 'DELETE');
+                            await requestComponentPreset(`${customTablePresetsUrl}/${state.id}`, 'DELETE');
                             state.id = '';
                             await loadCustomTablePresets(true);
                             setCustomTablePresetMessage(editor, 'Preset deleted. Existing tables were not changed.', '');
@@ -8003,7 +8480,7 @@ document.addEventListener(
              */
             document
                 .querySelectorAll(
-                    '.flex-table-editor input:not([data-custom-table-days-toggle], [data-preview-business-days-input]), .flex-table-editor textarea:not(.flex-table-preview-input), .flex-table-editor select:not([data-preview-selection])'
+                    '.flex-table-editor input:not([data-custom-table-days-toggle], [data-preview-business-days-input], [data-preview-calculate-shipping-date], [data-preview-shipping-reference]), .flex-table-editor textarea:not(.flex-table-preview-input), .flex-table-editor select:not([data-preview-selection])'
                 )
                 .forEach(
                     function (field) {
@@ -8026,6 +8503,9 @@ document.addEventListener(
 
                         const refresh =
                             function () {
+                                if (['price_rule_id', 'price_display_format'].includes(field.dataset.field)) {
+                                    syncFlexibleTablePriceControls(field.closest('.flex-table-cell-editor'));
+                                }
 
                                 if (
                                     field.classList.contains(
@@ -8691,6 +9171,9 @@ document.addEventListener(
 
 
             result.description = editor.querySelector('.flex-table-description')?.value ?? '';
+            result.typography = editor.querySelector('.flex-table-typography')?.value ?? 'default';
+            result.pin_first_column = editor.querySelector('.flex-table-pin-first-column')?.checked ?? false;
+            result.calculate_shipping_dates = editor.querySelector('.flex-table-calculate-shipping-dates')?.checked ?? false;
             result.enable_business_days_switch = editor.querySelector('.flex-table-days-enabled')?.checked ?? false;
             result.business_days_label = editor.querySelector('.flex-table-days-label')?.value ?? '営業日数を表示';
             result.business_days_group = editor.querySelector('.flex-table-days-group')?.value.trim() ?? '';
@@ -8822,6 +9305,10 @@ document.addEventListener(
                                                     key
                                                 ) {
 
+                                                    case 'price_quantity':
+                                                        value = value !== '' && Number.isInteger(Number(value)) ? String(Number(value)) : value;
+                                                        break;
+
                                                     case 'width':
 
                                                         value =
@@ -8938,7 +9425,7 @@ document.addEventListener(
                     data
                 );
 
-
+            bindRichTextEditors(editor);
             bindFlexibleTableEditors();
         }
 
@@ -9211,6 +9698,7 @@ document.addEventListener(
 
             const title = data.title.trim();
             const description = data.description.trim();
+            const scrollLeft = preview.querySelector('.store-table-scroll')?.scrollLeft ?? 0;
             const edges = flexibleTableColumnEdges(tableLayout);
             const edgeIndexes = new Map(edges.map((edge, index) => [edge, index]));
             const columns = new Map(tableLayout.placements.map(cell => [
@@ -9230,8 +9718,16 @@ document.addEventListener(
                 ` : ''}
 
                 ${renderFlexibleTableStructureTools(preview, data.rows.length, edges.length - 1)}
-                <p class="small text-muted mb-2">Click to edit text. Drag the right edge to change column width or the bottom edge to change row height.</p>
-                <div class="store-table-scroll" data-custom-table-days data-custom-table-days-group="${escapeHtml(data.business_days_group)}">
+                ${data.calculate_shipping_dates ? `
+                    <label class="d-inline-flex align-items-center mb-2">
+                        Preview reference date (JST)
+                        <input type="date" class="form-control form-control-sm ml-2 w-auto" data-preview-shipping-reference value="${escapeHtml(preview.closest('.flex-table-editor').dataset.shippingReference || '')}">
+                    </label>
+                    <small class="text-muted ml-2">Leave blank to use the current time in Japan. A selected date is treated as before noon JST.</small>
+                    <div class="small text-danger mb-2" data-preview-shipping-status role="status" hidden></div>
+                ` : ''}
+                <p class="small text-muted mb-2">Click to edit text. Double-click a linked price to switch it to manual text. To format several cells, click Select cells and drag across them.</p>
+                <div data-custom-table-days data-custom-table-days-group="${escapeHtml(data.business_days_group)}">
                     ${title ? `<h3 class="store-custom-table-title">${escapeHtml(title)}</h3>` : ''}
                     ${description || data.enable_business_days_switch ? `
                         <div class="store-custom-table-intro ${description ? 'has-description' : ''} ${data.enable_business_days_switch ? 'has-switch' : ''}">
@@ -9247,7 +9743,8 @@ document.addEventListener(
                             ` : ''}
                         </div>
                     ` : ''}
-                    <table class="store-custom-table">
+                    <div class="store-table-scroll ${data.pin_first_column ? 'store-table-scroll--pinned' : ''}" ${data.pin_first_column ? 'tabindex="0" aria-label="Custom Table"' : ''}>
+                    <table class="store-custom-table ${data.typography === 'quantity_price' ? 'store-custom-table--quantity-price' : ''}" style="--custom-table-cells-per-row: ${Math.max(1, ...data.rows.map(row => row.cells.length))}">
                         <colgroup><col span="${FLEX_TABLE_TOTAL_UNITS}" style="width: 0.5%;"></colgroup>
                         <tbody>
                             ${data.rows.map((row, rowIndex) => `
@@ -9257,27 +9754,136 @@ document.addEventListener(
                             `).join('')}
                         </tbody>
                     </table>
+                    </div>
                 </div>
+                <dialog class="flex-table-preview-height-dialog" aria-label="Set row height">
+                    <form method="dialog">
+                        <p class="small text-muted" data-preview-height-summary></p>
+                        <label class="d-block">Row height (px)
+                            <input class="form-control mt-1" type="number" name="height" min="0" max="1000" step="1" required autofocus>
+                        </label>
+                        <small class="text-muted">Use 0 for automatic height.</small>
+                        <div class="d-flex justify-content-end mt-3">
+                            <button type="button" class="btn btn-sm btn-secondary mr-2" data-preview-height-cancel>Cancel</button>
+                            <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+                        </div>
+                    </form>
+                </dialog>
                 <dialog class="flex-table-preview-days-dialog" aria-label="Edit business days">
                     <form method="dialog">
                         <label class="d-block">
                             Business days
                             <input class="form-control mt-1" type="number" min="0" max="3650" step="1" data-preview-business-days-input autofocus>
                         </label>
-                        <small class="text-muted">Leave blank to remove the day count.</small>
+                        ${data.calculate_shipping_dates ? '<label class="d-block"><input type="checkbox" data-preview-calculate-shipping-date> Calculate shipping date</label>' : ''}
+                        <small class="text-muted">Leave blank to remove the day count and show the cell text.</small>
                         <div class="d-flex justify-content-end mt-3">
                             <button type="button" class="btn btn-sm btn-secondary mr-2" data-preview-business-days-cancel>Cancel</button>
                             <button type="submit" class="btn btn-sm btn-primary">Apply</button>
                         </div>
                     </form>
                 </dialog>
+                <dialog class="flex-table-preview-image-dialog" aria-label="Edit cell image">
+                    <form method="dialog">
+                        <label class="d-block">
+                            Image URL
+                            <input class="form-control mt-1" type="text" maxlength="2000" data-preview-cell-image-url autofocus>
+                        </label>
+                        <label class="btn btn-sm btn-outline-primary mb-2">
+                            Upload image
+                            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" data-preview-cell-image-file hidden>
+                        </label>
+                        <small class="d-block mb-2" data-preview-cell-image-status role="status">Clear the URL to remove the image.</small>
+                        <img class="mb-2" data-preview-cell-image-thumb alt="Cell image preview" hidden>
+                        <label class="d-block">
+                            Button label
+                            <input class="form-control mt-1" type="text" maxlength="40" data-preview-cell-image-label placeholder="MORE">
+                        </label>
+                        <div class="d-flex justify-content-end mt-3">
+                            <button type="button" class="btn btn-sm btn-secondary mr-2" data-preview-cell-image-cancel>Cancel</button>
+                            <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+                        </div>
+                    </form>
+                </dialog>
                 <dialog class="flex-table-preview-layout-dialog" aria-label="Row layout"></dialog>
+                <dialog class="flex-table-preview-style-dialog" aria-label="Edit Content Style"></dialog>
             `;
 
             if (description) {
                 renderFlexibleTablePreviewDescription(preview.querySelector('.store-custom-table-description'), description);
             }
             window.CustomTableBusinessDays?.refresh();
+            preview.querySelector('.store-table-scroll').scrollLeft = scrollLeft;
+            renderFlexibleTableShippingDates(preview);
+        }
+
+        let previewShippingCalendar;
+
+        function loadPreviewShippingCalendar(from, calendarDays)
+        {
+            const to = addDaysToDateKey(from, calendarDays);
+            const query = new URLSearchParams({from, to, calendar_type: 'normal'});
+            const key = query.toString();
+            if (previewShippingCalendar?.key === key) return previewShippingCalendar.promise;
+
+            const promise = fetch(`/api/v1/holidays?${key}`, {headers: {'Accept': 'application/json'}})
+                .then(response => {
+                    if (!response.ok) throw new Error('Could not load the shipping calendar.');
+                    return response.json();
+                })
+                .then(result => window.ShippingDateCalculator.holidayTypes(extractHolidayArray(result)))
+                .catch(error => {
+                    if (previewShippingCalendar?.promise === promise) previewShippingCalendar = null;
+                    throw error;
+                });
+            previewShippingCalendar = {key, promise};
+            return promise;
+        }
+
+        async function renderFlexibleTableShippingDates(preview)
+        {
+            const targets = Array.from(preview.querySelectorAll('[data-preview-shipping-days]'));
+            if (!targets.length) return;
+
+            const input = preview.querySelector('[data-preview-shipping-reference]');
+            const reference = input?.value ?? '';
+            const start = reference || getTokyoTodayKey();
+            const hour = Number(new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Tokyo', hour: '2-digit', hourCycle: 'h23',
+            }).format(new Date()));
+            const afterCutoff = !reference && hour >= 12;
+            const calculator = window.ShippingDateCalculator;
+            const status = preview.querySelector('[data-preview-shipping-status]');
+            const maxDays = targets.reduce((max, target) => {
+                const days = Number(target.dataset.previewShippingDays);
+                return Number.isInteger(days) && days >= 0 && days <= 3650 ? Math.max(max, days) : max;
+            }, 0);
+            const calendarDays = calculator.calendarDaysFor(maxDays);
+            status.hidden = true;
+            targets.forEach(target => { target.textContent = target.dataset.fallbackText || '—'; });
+
+            const isCurrent = () => status.isConnected && (!input || input.value === reference);
+            try {
+                const holidays = await loadPreviewShippingCalendar(start, calendarDays);
+                if (!isCurrent()) return;
+                let missingDate = false;
+                for (const target of targets) {
+                    const days = Number(target.dataset.previewShippingDays);
+                    if (!Number.isInteger(days) || days < 0 || days > 3650) continue;
+
+                    const date = calculator.calculate(start, days, holidays, afterCutoff, calendarDays);
+                    if (date) target.textContent = calculator.formatShort(date);
+                    else missingDate = true;
+                }
+                if (missingDate) {
+                    status.textContent = 'No shipping date found within the calendar range.';
+                    status.hidden = false;
+                }
+            } catch (error) {
+                if (!isCurrent()) return;
+                status.textContent = 'Could not load the shipping calendar.';
+                status.hidden = false;
+            }
         }
 
         function flexibleTableColumnEdges(layout)
@@ -9305,17 +9911,20 @@ document.addEventListener(
                     <div class="flex-table-topbar-actions">
                         <label>Row ${select('previewRow', rowCount)}</label>
                         <button type="button" class="btn btn-sm btn-outline-primary" data-preview-row-layout ${rowCount ? '' : 'disabled'}>Row layout</button>
+                        ${!isProductDataContent ? `<select class="form-control form-control-sm w-auto" aria-label="Link prices" data-preview-price-axis ${rowCount ? '' : 'disabled'}>
+                            <option value="">Link prices…</option>
+                            <option value="row">Link price row</option>
+                            <option value="column">Link price column</option>
+                        </select>` : ''}
                         <button type="button" class="btn btn-sm btn-outline-primary" data-preview-structure="add-cell" ${rowCount ? '' : 'disabled'}>Add cell to row</button>
-                        <button type="button" class="btn btn-sm btn-outline-primary" data-preview-structure="add-row" ${rowCount >= 100 ? 'disabled' : ''}>Add row</button>
-                        <button type="button" class="btn btn-sm btn-outline-danger" data-preview-structure="delete-row" ${rowCount <= 1 ? 'disabled' : ''}>Delete row</button>
                     </div>
                     <div class="flex-table-topbar-actions">
                         <label>Column ${select('previewColumn', columnCount)}</label>
-                        <button type="button" class="btn btn-sm btn-outline-primary" data-preview-structure="add-column" ${!columnCount || columnCount >= FLEX_TABLE_TOTAL_UNITS ? 'disabled' : ''}>Add column</button>
-                        <button type="button" class="btn btn-sm btn-outline-danger" data-preview-structure="delete-column" ${columnCount <= 1 ? 'disabled' : ''}>Delete column</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-preview-open-context aria-haspopup="menu" aria-expanded="false">Row &amp; column actions</button>
                     </div>
                     <div class="flex-table-topbar-actions">
                         <button type="button" class="btn btn-sm btn-outline-primary" data-preview-select-mode aria-pressed="false" ${rowCount ? '' : 'disabled'}>Select cells</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-preview-style ${rowCount ? '' : 'disabled'}>Edit Content Style</button>
                         <button type="button" class="btn btn-sm btn-primary" data-preview-merge disabled>Merge cells</button>
                         <button type="button" class="btn btn-sm btn-outline-danger" data-preview-delete-cells disabled>Delete cells</button>
                     </div>
@@ -9339,8 +9948,8 @@ document.addEventListener(
             const rowIndex = Number(preview.querySelector('[data-preview-selection="previewRow"]').value);
             const columnIndex = Number(preview.querySelector('[data-preview-selection="previewColumn"]').value);
             const isRowAction = action.endsWith('-row');
-            const isAdd = action.startsWith('add-');
-            if (!isAdd && !window.confirm(`Delete ${isRowAction ? 'row ' + (rowIndex + 1) : 'column ' + (columnIndex + 1)}? Cells contained entirely in it will be removed.`)) {
+            const insertsRow = action === 'add-row' || action === 'copy-row';
+            if (action.startsWith('delete-') && !window.confirm(`Delete ${isRowAction ? 'row ' + (rowIndex + 1) : 'column ' + (columnIndex + 1)}? Cells contained entirely in it will be removed.`)) {
                 return;
             }
 
@@ -9350,7 +9959,7 @@ document.addEventListener(
             } else if (action === 'add-column') {
                 result = addFlexibleTableColumn(data, layout, columnIndex);
             } else if (isRowAction) {
-                result = changeFlexibleTableRows(data, layout, rowIndex, isAdd);
+                result = changeFlexibleTableRows(data, layout, rowIndex, insertsRow, action === 'copy-row');
             } else {
                 result = deleteFlexibleTableColumn(data, layout, columnIndex);
             }
@@ -9367,9 +9976,10 @@ document.addEventListener(
                 return;
             }
 
-            if (isAdd && isRowAction) editor.dataset.previewRow = Math.min(rowIndex + 1, data.rows.length - 1);
+            if (insertsRow) editor.dataset.previewRow = Math.min(rowIndex + 1, data.rows.length - 1);
             if (action === 'add-column') editor.dataset.previewColumn = columnIndex + 1;
-            rerenderFlexibleTableFromPreview(preview, editor, data, `[data-preview-structure="${action}"]:not(:disabled)`);
+            rerenderFlexibleTableFromPreview(preview, editor, data, action === 'add-cell'
+                ? '[data-preview-structure="add-cell"]' : '[data-preview-open-context]');
         }
 
         function rerenderFlexibleTableFromPreview(preview, editor, data, focusSelector)
@@ -9381,6 +9991,158 @@ document.addEventListener(
             window.scrollBy(0, nextPreview.getBoundingClientRect().top - previewTop);
             const button = nextPreview.querySelector(focusSelector);
             (button || nextPreview).focus({preventScroll: true});
+        }
+
+        function updateFlexibleTableSelection(preview)
+        {
+            const count = preview.querySelectorAll('[data-preview-select-cell][aria-pressed="true"]').length;
+            for (const [selector, label, minimum] of [
+                ['[data-preview-merge]', 'Merge cells', 2],
+                ['[data-preview-delete-cells]', 'Delete cells', 1],
+                ['[data-preview-style]', 'Edit Content Style', 0],
+            ]) {
+                const button = preview.querySelector(selector);
+                button.disabled = count < minimum || (minimum === 0 && !preview.querySelector('.flex-table-preview-cell'));
+                button.textContent = count ? `${label} (${count})` : label;
+            }
+            preview.querySelector('[data-preview-structure-error]').textContent = '';
+        }
+
+        function equalizeFlexibleTableCellWidths(preview, editor)
+        {
+            const data = collectFlexibleTableData(editor.dataset.flexTableBlock);
+            const layout = buildFlexibleTableLayout(data);
+            const error = preview.querySelector('[data-preview-structure-error]');
+            error.textContent = '';
+            if (!layout.valid) {
+                error.textContent = 'Fix the row width or span errors before equalizing cells.';
+                return;
+            }
+
+            const selected = new Set(Array.from(
+                preview.querySelectorAll('[data-preview-select-cell][aria-pressed="true"]'),
+                button => button.dataset.previewSelectCell,
+            ));
+            const rows = data.rows.map(() => []);
+            for (const placement of layout.placements) {
+                for (let row = placement.rowIndex; row < placement.rowIndex + placement.rowspan; row++) {
+                    rows[row].push(placement);
+                }
+            }
+
+            const expected = new Map();
+            const spanError = 'These merged cells cannot be equalized without moving an unselected cell. Try selecting a different range.';
+            for (const row of rows) {
+                row.sort((left, right) => left.startUnit - right.startUnit);
+                for (let start = 0; start < row.length;) {
+                    let end = start + 1;
+                    const first = row[start];
+                    const isSelected = selected.has(`${first.rowIndex}:${first.cellIndex}`);
+                    if (isSelected) {
+                        while (end < row.length && selected.has(`${row[end].rowIndex}:${row[end].cellIndex}`)) end++;
+                    }
+                    const last = row[end - 1];
+                    const widths = distributeWidthUnits(last.startUnit + last.widthUnits - first.startUnit, end - start);
+                    let left = first.startUnit;
+                    for (let index = start; index < end; index++) {
+                        const {cell} = row[index];
+                        const width = widths[index - start];
+                        const previous = expected.get(cell);
+                        if (previous && (previous.left !== left || previous.width !== width)) {
+                            error.textContent = spanError;
+                            return;
+                        }
+                        expected.set(cell, {left, width});
+                        left += width;
+                    }
+                    start = end;
+                }
+            }
+
+            for (const [cell, {width}] of expected) cell.width = unitsToPercent(width);
+            const next = buildFlexibleTableLayout(data);
+            if (!next.valid || next.placements.some(({cell, startUnit}) => expected.get(cell).left !== startUnit)) {
+                error.textContent = spanError;
+                return;
+            }
+            rerenderFlexibleTableFromPreview(preview, editor, data, '[data-preview-select-mode]');
+            restoreFlexibleTableSelection(editor, selected);
+        }
+
+        function restoreFlexibleTableSelection(editor, selection)
+        {
+            if (!selection.size) return;
+            const next = editor.querySelector('[data-flex-table-preview]');
+            next.querySelector('[data-preview-select-mode]').click();
+            next.querySelectorAll('[data-preview-select-cell]').forEach(button => {
+                button.setAttribute('aria-pressed', String(selection.has(button.dataset.previewSelectCell)));
+            });
+            updateFlexibleTableSelection(next);
+        }
+
+        function openFlexibleTableContentStyle(preview, editor)
+        {
+            const data = collectFlexibleTableData(editor.dataset.flexTableBlock);
+            const layout = buildFlexibleTableLayout(data);
+            const selection = new Set(Array.from(
+                preview.querySelectorAll('[data-preview-select-cell][aria-pressed="true"]'),
+                button => button.dataset.previewSelectCell,
+            ));
+            const row = Number(editor.dataset.previewRow ?? 0);
+            const column = Number(editor.dataset.previewColumn ?? 0);
+            const active = layout.placements.find(cell => row >= cell.rowIndex && row < cell.rowIndex + cell.rowspan
+                && column >= cell.startUnit && column < cell.startUnit + cell.widthUnits);
+            const targets = selection.size
+                ? layout.placements.filter(cell => selection.has(`${cell.rowIndex}:${cell.cellIndex}`))
+                : [active].filter(Boolean);
+            if (!targets.length) return;
+
+            const dialog = preview.querySelector('.flex-table-preview-style-dialog');
+            dialog.innerHTML = `
+                <form method="dialog">
+                    <h4 class="h6">Edit Content Style</h4>
+                    <p class="small text-muted">Apply formatting to ${targets.length} selected ${targets.length === 1 ? 'cell' : 'cells'}.</p>
+                    <label class="d-block">Font size
+                        <select name="size" class="form-control" autofocus>
+                            <option value="">Keep current size</option>
+                            <option value="default">Use table default</option>
+                            ${[10, 12, 13, 14, 16, 18, 20, 24, 28, 32, 48].map(size => `<option value="${size}">${size} px</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="d-block">Text color
+                        <input name="color" class="form-control" type="text" pattern="#[0-9A-Fa-f]{6}"
+                            maxlength="7" placeholder="Keep current color">
+                        <small class="text-muted">Enter a hex color such as #000000.</small>
+                    </label>
+                    <label class="d-block">Font weight
+                        <select name="weight" class="form-control">
+                            <option value="">Keep current weight</option>
+                            <option value="400">Normal</option>
+                            <option value="600">Semi-bold</option>
+                            <option value="700">Bold</option>
+                        </select>
+                    </label>
+                    <div class="d-flex justify-content-end mt-3">
+                        <button type="button" class="btn btn-sm btn-secondary mr-2" data-cancel-style>Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+                    </div>
+                </form>`;
+            const form = dialog.querySelector('form');
+            form.querySelector('[data-cancel-style]').onclick = () => dialog.close();
+            form.onsubmit = event => {
+                event.preventDefault();
+                const {size, color, weight} = Object.fromEntries(new FormData(form));
+                dialog.close();
+                if (!size && !color && !weight) return;
+                targets.forEach(({cell}) => {
+                    if (size) cell.font_size = size === 'default' ? null : Number(size);
+                    if (color) cell.text_color = color;
+                    if (weight) cell.font_weight = Number(weight);
+                });
+                rerenderFlexibleTableFromPreview(preview, editor, data, '[data-preview-style]');
+                restoreFlexibleTableSelection(editor, selection);
+            };
+            dialog.showModal();
         }
 
         function editFlexibleTableSelectedCells(preview, editor, action)
@@ -9425,9 +10187,19 @@ document.addEventListener(
             if (rowspan > 20) return {error: 'A merged cell can cover up to 20 rows.'};
 
             cells.sort((a, b) => a.rowIndex - b.rowIndex || a.startUnit - b.startUnit);
+            const priceLinks = new Set(cells.map(({cell}) => cell.price_rule_id ? `${cell.price_rule_id}:${cell.price_quantity}` : ''));
+            if (priceLinks.size > 1 && cells.some(({cell}) => cell.price_rule_id)) {
+                return {error: 'Remove the different price links before merging these cells.'};
+            }
             const days = new Set(cells.map(({cell}) => String(cell.business_days ?? '')).filter(value => value !== ''));
             if (days.size > 1) return {error: 'The selected cells have different business day counts. Make the counts match before merging.'};
-            const content = cells.map(({cell}) => cell.content).filter(value => value.trim() !== '').join('\n');
+            const images = cells.map(({cell}) => cell).filter(cell => cell.modal_image_url);
+            const imageLinks = new Set(images.map(cell => JSON.stringify([cell.modal_image_url, cell.modal_image_label || 'MORE'])));
+            if (imageLinks.size > 1) return {error: 'Remove the different cell images before merging these cells.'};
+            const richContent = cells.some(({cell}) => cell.content_format === 'html');
+            const content = cells.filter(({cell}) => cell.content.trim() !== '')
+                .map(({cell}) => richContent ? flexibleTableCellHtml(cell) : cell.content)
+                .join(richContent ? '<br>' : '\n');
             if (content.length > 20000) return {error: 'The merged text would exceed 20,000 characters.'};
 
             const first = cells[0];
@@ -9436,7 +10208,11 @@ document.addEventListener(
                 width: unitsToPercent(width),
                 rowspan,
                 content,
+                content_format: richContent ? 'html' : 'plain',
+                modal_image_url: images[0]?.modal_image_url ?? '',
+                modal_image_label: images[0]?.modal_image_label ?? '',
                 business_days: days.values().next().value ?? '',
+                calculate_shipping_date: cells.some(({cell}) => cell.calculate_shipping_date && String(cell.business_days ?? '') !== ''),
             };
             const merging = new Set(cells);
             const rows = data.rows.map(() => []);
@@ -9545,6 +10321,129 @@ document.addEventListener(
             return {rowIndex: firstRemoved.rowIndex, columnIndex: flexibleTableColumnEdges(next).indexOf(replacement.startUnit)};
         }
 
+        function renderCustomTableRuleOptions(selected, placeholder)
+        {
+            const missing = selected && !customTableRulesById.has(String(selected));
+            return `<option value="">${escapeHtml(placeholder)}</option>
+                ${missing ? `<option value="${escapeHtml(selected)}" selected>Price rule unavailable</option>` : ''}
+                ${customTablePriceRules.map(rule => `<option value="${rule.id}" ${String(rule.id) === String(selected) ? 'selected' : ''}>${escapeHtml(rule.label)}</option>`).join('')}`;
+        }
+
+        function openFlexibleTablePriceLinks(preview, editor, axis)
+        {
+            const byColumn = axis === 'column';
+            const selection = byColumn ? 'previewColumn' : 'previewRow';
+            const selectedIndex = Number(preview.querySelector(`[data-preview-selection="${selection}"]`).value);
+            const data = collectFlexibleTableData(editor.dataset.flexTableBlock);
+            const dialog = preview.querySelector('.flex-table-preview-layout-dialog');
+            if (!dialog) return;
+
+            const layout = buildFlexibleTableLayout(data);
+            const {placements} = layout;
+            const covers = (placement, unit) => placement.startUnit <= unit && unit < placement.startUnit + placement.widthUnits;
+            let cells;
+            let quantityHint;
+
+            if (byColumn) {
+                const edges = flexibleTableColumnEdges(layout);
+                const priceUnit = edges[selectedIndex];
+                const quantityColumn = selectedIndex === 0 ? 1 : 0;
+                const quantityUnit = edges.length > 2 ? edges[quantityColumn] : undefined;
+
+                cells = placements.filter(placement => placement.startUnit === priceUnit
+                    && placement.rowspan === 1 && !covers(placement, quantityUnit))
+                    .map(placement => ({
+                        cell: placement.cell,
+                        label: `Row ${placement.rowIndex + 1}`,
+                        quantityCell: placements.find(candidate =>
+                            covers(candidate, quantityUnit) && candidate.rowIndex <= placement.rowIndex
+                            && candidate.rowIndex + candidate.rowspan > placement.rowIndex)?.cell,
+                    }));
+                quantityHint = quantityUnit === undefined
+                    ? 'Enter the quantity for each price cell.'
+                    : `Quantities are suggested from column ${quantityColumn + 1} in the same row.`;
+            } else {
+                const row = data.rows[selectedIndex];
+                if (!row) return;
+                const rowCells = placements.filter(placement => placement.rowIndex === selectedIndex);
+                const headingCells = placements.filter(cell => cell.rowIndex < selectedIndex && cell.rowIndex + cell.rowspan === selectedIndex);
+                cells = row.cells.map((cell, index) => {
+                    const placement = rowCells.find(item => item.cellIndex === index);
+                    const center = placement ? placement.startUnit + placement.widthUnits / 2 : -1;
+                    return {
+                        cell,
+                        label: `Cell ${index + 1}`,
+                        quantityCell: headingCells.find(heading => covers(heading, center))?.cell,
+                    };
+                });
+                quantityHint = 'Quantities are suggested from the row above.';
+            }
+
+            const linkedRule = cells.find(({cell}) => cell.price_rule_id)?.cell.price_rule_id || '';
+
+            dialog.innerHTML = `
+                <form>
+                    <h4 class="h6">Link prices for ${axis} ${selectedIndex + 1}</h4>
+                    <label class="d-block">Product Price Rule
+                        <select name="rule" class="form-control">${renderCustomTableRuleOptions(linkedRule, 'Choose a price rule')}</select>
+                    </label>
+                    <p class="small text-muted">${quantityHint} Leave a quantity blank to keep that cell manual.</p>
+                    ${cells.length ? '' : '<p class="small text-muted">There are no individual price cells in this selection.</p>'}
+                    ${cells.map(({cell, label, quantityCell}) => {
+                        const match = quantityCell && flexibleTableCellText(quantityCell).normalize('NFKC').trim().match(/^([0-9][0-9,]*)\s*(?:個|本)?$/);
+                        const quantity = cell.price_quantity || (match ? match[1].replace(/,/g, '') : '');
+                        return `<label class="d-block mb-2">${label}
+                            <input class="form-control form-control-sm" type="number" min="1" max="1000000000" step="1" data-price-quantity value="${escapeHtml(quantity)}">
+                            <span class="small text-danger" data-price-tier-warning></span>
+                        </label>`;
+                    }).join('')}
+                    <p class="small text-danger" data-price-links-error role="status"></p>
+                    <div class="d-flex justify-content-end mt-3">
+                        <button type="button" class="btn btn-sm btn-outline-danger mr-2" data-unlink-prices ${linkedRule ? '' : 'disabled'}>Unlink ${axis}</button>
+                        <button type="button" class="btn btn-sm btn-secondary mr-2" data-cancel-price-links>Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-primary" ${cells.length ? '' : 'disabled'}>Apply</button>
+                    </div>
+                </form>`;
+
+            const form = dialog.querySelector('form');
+            const quantities = Array.from(form.querySelectorAll('[data-price-quantity]'));
+            const warnings = form.querySelectorAll('[data-price-tier-warning]');
+            const close = () => {
+                dialog.close();
+                dialog.setAttribute('aria-label', 'Row layout');
+            };
+            const save = ruleId => {
+                cells.forEach(({cell}, index) => {
+                    cell.price_rule_id = ruleId && quantities[index].value ? ruleId : '';
+                    cell.price_quantity = cell.price_rule_id ? String(Number(quantities[index].value)) : '';
+                });
+                close();
+                rerenderFlexibleTableFromPreview(preview, editor, data, '[data-preview-price-axis]');
+            };
+            const updateWarnings = () => {
+                const rule = customTableRulesById.get(form.elements.rule.value);
+                quantities.forEach((input, index) => {
+                    warnings[index].textContent = rule && input.value && resolveCustomTablePrice(rule, input.value) === null
+                        ? 'No price tier for this quantity' : '';
+                });
+            };
+            form.oninput = updateWarnings;
+            form.querySelector('[data-cancel-price-links]').onclick = close;
+            form.querySelector('[data-unlink-prices]').onclick = () => save('');
+            form.onsubmit = event => {
+                event.preventDefault();
+                const ruleId = form.elements.rule.value;
+                if (!customTableRulesById.has(ruleId) || !quantities.some(input => input.value)) {
+                    form.querySelector('[data-price-links-error]').textContent = 'Choose an available price rule and enter at least one quantity.';
+                    return;
+                }
+                save(ruleId);
+            };
+            updateWarnings();
+            dialog.setAttribute('aria-label', `Link price ${axis}`);
+            dialog.showModal();
+        }
+
         function openFlexibleTablePreviewRowLayout(preview, editor)
         {
             const rowIndex = Number(preview.querySelector('[data-preview-selection="previewRow"]').value);
@@ -9552,6 +10451,7 @@ document.addEventListener(
             const row = data.rows[rowIndex];
             const dialog = preview.querySelector('.flex-table-preview-layout-dialog');
             if (!row || !dialog) return;
+            dialog.setAttribute('aria-label', 'Row layout');
 
             const inherited = buildFlexibleTableLayout(data).rowMeta[rowIndex].inheritedWidth;
             const availableUnits = Math.round((100 - inherited) * 2);
@@ -9588,7 +10488,7 @@ document.addEventListener(
             const renderCells = () => {
                 list.innerHTML = cells.map((cell, index) => `
                     <div class="flex-table-layout-cell">
-                        <strong>Cell ${index + 1}${cell.content ? ' · ' + escapeHtml(cell.content.slice(0, 60)) : ''}</strong>
+                        <strong>Cell ${index + 1}${cell.content ? ' · ' + escapeHtml(flexibleTableCellText(cell).slice(0, 60)) : ''}</strong>
                         <label>Width (%) <input class="form-control form-control-sm" type="number" min="0.5" max="100" step="0.5" required data-layout-width value="${escapeHtml(cell.width)}"></label>
                         <label>Row Span <input class="form-control form-control-sm" type="number" min="1" max="${maxSpan}" step="1" required data-layout-span value="${escapeHtml(cell.rowspan)}"></label>
                     </div>
@@ -9646,7 +10546,7 @@ document.addEventListener(
             dialog.showModal();
         }
 
-        function changeFlexibleTableRows(data, layout, rowIndex, isAdd)
+        function changeFlexibleTableRows(data, layout, rowIndex, isAdd, copy = false)
         {
             const placements = layout.placements;
             if (isAdd) {
@@ -9662,12 +10562,20 @@ document.addEventListener(
                 for (const placement of reference.sort((a, b) => a.startUnit - b.startUnit)) {
                     if (placement.rowIndex + placement.rowspan > insertAt) {
                         placement.cell.rowspan++;
+                    } else if (copy) {
+                        cells.push({...placement.cell, id: generateFlexCellId(), rowspan: 1});
                     } else {
                         cells.push(defaultFlexibleCell(unitsToPercent(placement.widthUnits)));
                     }
                 }
                 if (!data.rows.length) cells.push(defaultFlexibleCell(100));
-                data.rows.splice(insertAt, 0, {id: generateFlexRowId(), height: 0, background_color: '', cells});
+                const source = copy ? data.rows[rowIndex] : null;
+                data.rows.splice(insertAt, 0, {
+                    id: generateFlexRowId(),
+                    height: source?.height ?? 0,
+                    background_color: source?.background_color ?? '',
+                    cells,
+                });
                 return;
             }
 
@@ -9796,37 +10704,87 @@ document.addEventListener(
             container.replaceChildren(template.content);
         }
 
-        function renderFlexibleTablePreviewCell(row, cell, rowIndex, cellIndex, data, columns)
+        function flexibleTableCellHtml(cell)
+        {
+            return cell.content_format === 'html' ? sanitizeRichTextEditorHtml(cell.content) : formatMultiline(cell.content);
+        }
+
+        function flexibleTableCellText(cell)
+        {
+            if (cell.content_format !== 'html') return cell.content;
+            const template = document.createElement('template');
+            template.innerHTML = flexibleTableCellHtml(cell).replace(/<br\s*\/?>/gi, '\n');
+            return template.content.textContent;
+        }
+
+        function renderFlexibleTablePreviewCell(row, cell, rowIndex, cellIndex, data, columns, readOnly = false)
         {
             const rowSpan = Math.min(cell.rowspan, data.rows.length - rowIndex);
             const heightRowIndex = rowIndex + rowSpan - 1;
-            const showDayCount = !data.enable_business_days_switch || data.show_business_days;
-            const text = escapeHtml(cell.content);
+            const showDayCount = data.enable_business_days_switch && data.show_business_days;
+            const isLinkedPrice = !isProductDataContent && Boolean(cell.price_rule_id);
+            const rule = customTableRulesById.get(String(cell.price_rule_id));
+            const linkedPrice = resolveCustomTablePrice(rule, cell.price_quantity, cell.price_display_format, cell.price_display_tax);
+            const richContent = !isLinkedPrice && cell.content_format === 'html';
+            const hasDayCount = !isLinkedPrice && cell.business_days !== '' && cell.business_days != null;
+            const hasCalculatedDate = data.calculate_shipping_dates && cell.calculate_shipping_date && hasDayCount;
+            const displayText = isLinkedPrice ? (linkedPrice ?? '—') : (hasCalculatedDate ? flexibleTableCellText(cell) : cell.content);
+            const displayHtml = richContent ? flexibleTableCellHtml(cell) : formatMultiline(displayText);
+            const text = escapeHtml(displayText);
             const cellLabel = `row ${rowIndex + 1}, cell ${cellIndex + 1}`;
-            const hasDayCount = cell.business_days !== '' && cell.business_days != null;
+            const pinCell = data.pin_first_column && columns?.start === 0 && percentToGridUnits(cell.width) < FLEX_TABLE_TOTAL_UNITS;
+            const cellAttributes = `colspan="${percentToGridUnits(cell.width)}" rowspan="${rowSpan}"
+                style="background: ${escapeHtml(row.background_color || cell.background_color)};
+                       color: ${escapeHtml(cell.text_color)};
+                       text-align: ${escapeHtml(cell.align)};
+                       vertical-align: ${escapeHtml(cell.vertical_align)};
+                       --custom-table-cell-padding: ${normalizeFlexPadding(cell.padding)}px;
+                       ${cell.font_size ? `--custom-table-cell-font-size: ${cell.font_size}px;` : ''}
+                       font-weight: ${cell.font_weight};"`;
+            const shippingDate = hasCalculatedDate ? `<span data-preview-shipping-days="${escapeHtml(cell.business_days)}" data-fallback-text="${text}">${text || '—'}</span>` : '';
+            const dayCount = hasDayCount ? `<span class="store-custom-table-business-days" data-custom-table-day-count ${showDayCount ? '' : 'hidden'}>${escapeHtml(cell.business_days)}日</span>` : '';
+            const imageBadge = cell.modal_image_url
+                ? `<span class="store-custom-table-image-badge">${escapeHtml(cell.modal_image_label.trim() || 'MORE')}</span>`
+                : '';
+
+            if (readOnly) {
+                return `<td class="${pinCell ? 'store-custom-table-first-column' : ''}" ${cellAttributes}>
+                    ${hasCalculatedDate ? shippingDate : (richContent ? `<div class="store-custom-table-rich-text">${displayHtml}</div>` : displayHtml)}
+                    ${imageBadge}
+                    ${dayCount}
+                </td>`;
+            }
 
             return `
-                <td class="flex-table-preview-cell"
+                <td class="flex-table-preview-cell ${pinCell ? 'store-custom-table-first-column' : ''}"
                     data-preview-row-index="${rowIndex}" data-preview-cell-index="${cellIndex}"
                     data-preview-column-index="${columns?.start ?? 0}"
-                    colspan="${percentToGridUnits(cell.width)}" rowspan="${rowSpan}"
-                    style="background: ${escapeHtml(row.background_color || cell.background_color)};
-                           color: ${escapeHtml(cell.text_color)};
-                           text-align: ${escapeHtml(cell.align)};
-                           vertical-align: ${escapeHtml(cell.vertical_align)};
-                           --custom-table-cell-padding: ${normalizeFlexPadding(cell.padding)}px;
-                           font-weight: ${cell.bold ? '700' : '400'};">
+                    ${cellAttributes}>
                     <span class="flex-table-preview-width-label" aria-hidden="true">${unitsToPercent(percentToGridUnits(cell.width))}%</span>
-                    <div class="flex-table-preview-text">
-                        <div class="flex-table-preview-text-mirror" aria-hidden="true">${formatMultiline(cell.content)}</div>
-                        <textarea class="flex-table-preview-input" rows="1" aria-label="Edit ${cellLabel}">${'\n' + text}</textarea>
+                    <div class="flex-table-preview-text" ${hasCalculatedDate ? 'hidden' : ''}>
+                        ${richContent ? `<div class="flex-table-preview-rich-content store-custom-table-rich-text"
+                            contenteditable="true" role="textbox" aria-multiline="true" aria-label="Edit ${cellLabel}">${displayHtml}</div>` : `
+                            <div class="flex-table-preview-text-mirror" aria-hidden="true">${displayHtml}</div>
+                            <textarea class="flex-table-preview-input" rows="1" aria-label="Edit ${cellLabel}" ${isLinkedPrice ? 'readonly' : ''}>${'\n' + text}</textarea>`}
                     </div>
-                    <span class="store-custom-table-business-days" ${hasDayCount ? 'data-custom-table-day-count' : ''} ${hasDayCount && showDayCount ? '' : 'hidden'}>${hasDayCount ? escapeHtml(cell.business_days) + '日' : ''}</span>
+                    ${isLinkedPrice && linkedPrice == null ? `<small class="text-danger">${rule ? 'No price tier for this quantity' : 'Price rule unavailable'}</small>` : ''}
+                    ${shippingDate}
+                    ${imageBadge}
+                    ${dayCount}
                     <div class="flex-table-preview-actions">
+                        ${isLinkedPrice ? `<button type="button" class="flex-table-preview-action" data-edit-linked-price
+                            title="Edit as manual text" aria-label="Edit ${cellLabel} as manual text">Aa</button>` : ''}
                         <button type="button" class="flex-table-preview-action flex-table-preview-days-button" title="Edit business days" aria-label="Edit business days for ${cellLabel}">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
                                 <rect x="3" y="5" width="18" height="16" rx="2"/>
                                 <path d="M3 10h18M8 3v4m8-4v4"/>
+                            </svg>
+                        </button>
+                        <button type="button" class="flex-table-preview-action flex-table-preview-image-button" title="Edit cell image" aria-label="Edit image for ${cellLabel}" aria-haspopup="dialog">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <circle cx="9" cy="8" r="1"/>
+                                <path d="m3 17 4-4 3 3 4-5 7 7"/>
                             </svg>
                         </button>
                         <button type="button" class="flex-table-preview-action flex-table-preview-edit-button" title="Go to cell settings" aria-label="Go to settings for ${cellLabel}">
@@ -9862,6 +10820,43 @@ document.addEventListener(
             return cellEditor?.querySelector(`.flex-cell-field[data-field="${field}"]`);
         }
 
+        function syncFlexibleTablePriceControls(cell)
+        {
+            const linked = Boolean(cell.querySelector('[data-field="price_rule_id"]').value);
+            const format = cell.querySelector('[data-field="price_display_format"]').value;
+            cell.querySelector('[data-custom-table-price-format]').hidden = !linked;
+            cell.querySelector('[data-custom-table-price-tax]').hidden = !linked || format !== 'total_and_unit';
+        }
+
+        function editFlexibleTableLinkedPrice(previewCell, editor)
+        {
+            const source = getFlexibleTableCellField(previewCell, 'price_rule_id');
+            const quantity = getFlexibleTableCellField(previewCell, 'price_quantity');
+            const content = getFlexibleTableCellField(previewCell, 'content');
+            const format = getFlexibleTableCellField(previewCell, 'content_format');
+            if (!source?.value || !quantity || !content || !format) return;
+            if (!window.confirm('Switch this cell to manual text? It will stop updating from the Product Price Rule.')) return;
+
+            const displayFormat = getFlexibleTableCellField(previewCell, 'price_display_format');
+            const tax = getFlexibleTableCellField(previewCell, 'price_display_tax');
+            const price = resolveCustomTablePrice(customTableRulesById.get(source.value), quantity.value, displayFormat?.value, tax?.value);
+            if (price !== null) {
+                content.value = price;
+                format.value = 'plain';
+                const surface = content.closest('.rich-text-editor')?.querySelector('.rich-text-surface');
+                if (surface) surface.innerHTML = formatMultiline(price);
+            }
+            source.value = '';
+            quantity.value = '';
+            syncFlexibleTablePriceControls(source.closest('.flex-table-cell-editor'));
+            const {previewRowIndex, previewCellIndex} = previewCell.dataset;
+            updateFlexibleTableLiveState(editor.dataset.flexTableBlock);
+            const cell = editor.querySelector(`[data-preview-row-index="${previewRowIndex}"][data-preview-cell-index="${previewCellIndex}"]`);
+            const input = cell?.querySelector('.flex-table-preview-input, .flex-table-preview-rich-content');
+            input?.focus();
+            if (input instanceof HTMLTextAreaElement) input.select();
+        }
+
         function openFlexibleTableCellSettings(contentField)
         {
             const panel = contentField.closest('.flex-table-advanced');
@@ -9872,33 +10867,244 @@ document.addEventListener(
             panel.open = true;
 
             const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            contentField.scrollIntoView({behavior: reduceMotion ? 'instant' : 'smooth', block: 'center'});
-            contentField.focus({preventScroll: true});
+            const surface = contentField.closest('.rich-text-editor')?.querySelector('.rich-text-surface') ?? contentField;
+            surface.scrollIntoView({behavior: reduceMotion ? 'instant' : 'smooth', block: 'center'});
+            surface.focus({preventScroll: true});
         }
 
         function editFlexibleTablePreviewBusinessDays(preview, previewCell)
         {
             const field = getFlexibleTableCellField(previewCell, 'business_days');
+            const calculateField = getFlexibleTableCellField(previewCell, 'calculate_shipping_date');
             const dialog = preview.querySelector('.flex-table-preview-days-dialog');
-            if (!field || !dialog) return;
+            if (!field || !calculateField || !dialog) return;
 
             const input = dialog.querySelector('[data-preview-business-days-input]');
+            const calculateInput = dialog.querySelector('[data-preview-calculate-shipping-date]');
             input.value = field.value;
+            if (calculateInput) calculateInput.checked = calculateField.checked;
             dialog.querySelector('[data-preview-business-days-cancel]').onclick = () => dialog.close();
-            dialog.querySelector('form').onsubmit = () => {
+            dialog.querySelector('form').onsubmit = event => {
+                event.preventDefault();
                 const value = input.value === '' ? '' : String(input.valueAsNumber);
                 field.value = value;
-
-                const dayCount = previewCell.querySelector('.store-custom-table-business-days');
-                const hasDayCount = value !== '';
-                const table = previewCell.closest('[data-custom-table-days]');
-                dayCount.textContent = hasDayCount ? `${value}日` : '';
-                dayCount.toggleAttribute('data-custom-table-day-count', hasDayCount);
-                dayCount.hidden = !hasDayCount || table.hasAttribute('data-custom-table-days-hidden');
+                if (calculateInput) calculateField.checked = calculateInput.checked;
+                dialog.close();
+                updateFlexibleTableLiveState(preview.closest('.flex-table-editor').dataset.flexTableBlock);
+                preview.querySelector(
+                    `[data-preview-row-index="${previewCell.dataset.previewRowIndex}"][data-preview-cell-index="${previewCell.dataset.previewCellIndex}"] .flex-table-preview-days-button`
+                )?.focus({preventScroll: true});
             };
             dialog.showModal();
         }
 
+
+        function editFlexibleTablePreviewImage(preview, previewCell)
+        {
+            const urlField = getFlexibleTableCellField(previewCell, 'modal_image_url');
+            const labelField = getFlexibleTableCellField(previewCell, 'modal_image_label');
+            const dialog = preview.querySelector('.flex-table-preview-image-dialog');
+            if (!urlField || !labelField || !dialog) return;
+
+            const form = dialog.querySelector('form');
+            const urlInput = dialog.querySelector('[data-preview-cell-image-url]');
+            const label = dialog.querySelector('[data-preview-cell-image-label]');
+            const file = dialog.querySelector('[data-preview-cell-image-file]');
+            const status = dialog.querySelector('[data-preview-cell-image-status]');
+            const thumb = dialog.querySelector('[data-preview-cell-image-thumb]');
+            const applyButton = form.querySelector('[type="submit"]');
+            const showThumb = () => {
+                const source = urlInput.value.trim();
+                const url = /[\s\\]/.test(source) ? null : normalizeRichTextImageUrl(source);
+                urlInput.setCustomValidity(source && !url ? 'Use a local path or an HTTP/HTTPS image URL.' : '');
+                thumb.hidden = !url;
+                if (url) thumb.src = url;
+                else thumb.removeAttribute('src');
+            };
+
+            urlInput.value = urlField.value;
+            label.value = labelField.value;
+            status.textContent = 'Clear the URL to remove the image.';
+            file.value = '';
+            file.disabled = false;
+            applyButton.disabled = false;
+            urlInput.oninput = showThumb;
+            showThumb();
+
+            const apply = event => {
+                event.preventDefault();
+                urlField.value = urlInput.value.trim();
+                labelField.value = label.value.trim();
+                dialog.close();
+                updateFlexibleTableLiveState(preview.closest('.flex-table-editor').dataset.flexTableBlock);
+                preview.querySelector(
+                    `[data-preview-row-index="${previewCell.dataset.previewRowIndex}"][data-preview-cell-index="${previewCell.dataset.previewCellIndex}"] .flex-table-preview-image-button`
+                )?.focus({preventScroll: true});
+                preview.dispatchEvent(new Event('change', {bubbles: true}));
+            };
+            form.onsubmit = apply;
+            dialog.querySelector('[data-preview-cell-image-cancel]').onclick = () => dialog.close();
+            file.onchange = async () => {
+                const image = file.files[0];
+                if (!image) return;
+                file.disabled = true;
+                applyButton.disabled = true;
+                status.textContent = 'Uploading...';
+                try {
+                    const url = await uploadSingleImageFile(image);
+                    if (form.onsubmit !== apply || !dialog.open) return;
+                    urlInput.value = url;
+                    showThumb();
+                    status.textContent = 'Uploaded. Click Apply to use this image.';
+                } catch (error) {
+                    if (form.onsubmit === apply && dialog.open) status.textContent = formatError(error);
+                } finally {
+                    if (form.onsubmit === apply && dialog.open) {
+                        file.value = '';
+                        file.disabled = false;
+                        applyButton.disabled = false;
+                    }
+                }
+            };
+            dialog.showModal();
+        }
+
+        function selectFlexibleTablePreviewCell(preview, editor, cell, pointerY = null)
+        {
+            const row = pointerY === null ? null : Array.from(cell.closest('table').rows).find(candidate => {
+                const bounds = candidate.getBoundingClientRect();
+                return pointerY >= bounds.top && pointerY < bounds.bottom;
+            });
+            editor.dataset.previewRow = row?.dataset.previewHeightRow ?? cell.dataset.previewRowIndex;
+            editor.dataset.previewColumn = cell.dataset.previewColumnIndex;
+            preview.querySelector('[data-preview-selection="previewRow"]').value = editor.dataset.previewRow;
+            preview.querySelector('[data-preview-selection="previewColumn"]').value = editor.dataset.previewColumn;
+        }
+
+        function flexibleTablePreviewHeightTarget(preview, index)
+        {
+            const row = preview.querySelector(`[data-preview-height-row="${index}"]`);
+            const input = preview.closest('.flex-table-editor')
+                ?.querySelector(`.flex-table-row-editor[data-row-index="${index}"] .flex-row-height-input`);
+
+            return row && input ? {row, input} : null;
+        }
+
+        function setFlexibleTablePreviewHeight({row, input}, height)
+        {
+            const value = normalizeFlexRowHeight(height);
+            input.value = value;
+            row.style.height = value > 0 ? `${value}px` : 'auto';
+        }
+
+        function openFlexibleTableRowHeight(preview, editor)
+        {
+            const indexes = new Set();
+            preview.querySelectorAll('[data-preview-select-cell][aria-pressed="true"]').forEach(button => {
+                const cell = button.closest('td');
+                const first = Number(cell.dataset.previewRowIndex);
+                for (let index = first; index < first + cell.rowSpan; index++) indexes.add(index);
+            });
+            if (!indexes.size) indexes.add(Number(editor.dataset.previewRow ?? 0));
+
+            const targets = Array.from(indexes, index => flexibleTablePreviewHeightTarget(preview, index)).filter(Boolean);
+            if (!targets.length) return;
+
+            const dialog = preview.querySelector('.flex-table-preview-height-dialog');
+            const form = dialog.querySelector('form');
+            const height = form.elements.height;
+            const current = targets[0].input.value;
+            height.value = targets.every(target => target.input.value === current) ? current : '';
+            dialog.querySelector('[data-preview-height-summary]').textContent =
+                `Apply the same height to ${targets.length} ${targets.length === 1 ? 'row' : 'rows'}.`;
+            dialog.querySelector('[data-preview-height-cancel]').onclick = () => dialog.close();
+            form.onsubmit = event => {
+                event.preventDefault();
+                targets.forEach(target => setFlexibleTablePreviewHeight(target, height.valueAsNumber));
+                dialog.close();
+            };
+            dialog.showModal();
+            height.select();
+        }
+
+        let activeFlexibleTableContextMenu;
+
+        function openFlexibleTableContextMenu(preview, editor, invoker, x, y)
+        {
+            activeFlexibleTableContextMenu?.();
+            const rowCount = preview.querySelector('[data-preview-selection="previewRow"]').options.length;
+            const columnCount = preview.querySelector('[data-preview-selection="previewColumn"]').options.length;
+            const selectedCount = preview.querySelectorAll('[data-preview-select-cell][aria-pressed="true"]').length;
+            const actions = [
+                ['add-row', 'Add row', rowCount >= 100],
+                ['copy-row', 'Copy row', rowCount === 0 || rowCount >= 100],
+                ['set-row-height', 'Set row height…', rowCount === 0],
+                ['equalize-cell-widths', 'Equalize selected widths', selectedCount < 2],
+                ['delete-row', 'Delete row', rowCount <= 1],
+                ['add-column', 'Add column', columnCount === 0 || columnCount >= FLEX_TABLE_TOTAL_UNITS],
+                ['delete-column', 'Delete column', columnCount <= 1],
+            ];
+            const menu = document.createElement('div');
+            menu.className = 'flex-table-context-menu';
+            menu.setAttribute('role', 'menu');
+            menu.setAttribute('aria-label', 'Custom Table actions');
+            menu.innerHTML = actions.map(([action, label, disabled]) => `
+                <button type="button" class="btn btn-sm${action.startsWith('delete-') ? ' text-danger' : ''}" role="menuitem"
+                    data-table-menu-action="${action}" ${disabled ? 'disabled' : ''}>${label}</button>
+            `).join('');
+
+            const listeners = new AbortController();
+            const close = (restoreFocus = false) => {
+                listeners.abort();
+                menu.remove();
+                if (invoker.matches('[data-preview-open-context]')) invoker.setAttribute('aria-expanded', 'false');
+                activeFlexibleTableContextMenu = null;
+                if (restoreFocus && invoker.isConnected) invoker.focus({preventScroll: true});
+            };
+            activeFlexibleTableContextMenu = close;
+            document.body.append(menu);
+            menu.style.left = Math.max(8, Math.min(x, document.documentElement.clientWidth - menu.offsetWidth - 8)) + 'px';
+            menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+            if (invoker.matches('[data-preview-open-context]')) invoker.setAttribute('aria-expanded', 'true');
+
+            const enabled = Array.from(menu.querySelectorAll('button:not(:disabled)'));
+            (enabled[0] ?? invoker).focus({preventScroll: true});
+            menu.addEventListener('click', event => {
+                const button = event.target.closest('[data-table-menu-action]');
+                if (!button || button.disabled) return;
+                close(true);
+                if (!preview.isConnected) return;
+                if (button.dataset.tableMenuAction === 'set-row-height') {
+                    openFlexibleTableRowHeight(preview, editor);
+                } else if (button.dataset.tableMenuAction === 'equalize-cell-widths') {
+                    equalizeFlexibleTableCellWidths(preview, editor);
+                } else {
+                    editFlexibleTableStructure(preview, editor, button.dataset.tableMenuAction);
+                }
+            }, {signal: listeners.signal});
+            menu.addEventListener('keydown', event => {
+                if (event.key === 'Escape' || event.key === 'Tab') {
+                    if (event.key === 'Escape') event.preventDefault();
+                    close(true);
+                    return;
+                }
+                const index = enabled.indexOf(document.activeElement);
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    enabled[(index + (event.key === 'ArrowDown' ? 1 : -1) + enabled.length) % enabled.length]?.focus();
+                } else if (event.key === 'Home' || event.key === 'End') {
+                    event.preventDefault();
+                    enabled[event.key === 'Home' ? 0 : enabled.length - 1]?.focus();
+                }
+            }, {signal: listeners.signal});
+            document.addEventListener('pointerdown', event => {
+                if (!menu.contains(event.target) && !invoker.contains(event.target)) close();
+            }, {capture: true, signal: listeners.signal});
+            window.addEventListener('scroll', event => {
+                if (!menu.contains(event.target instanceof Node ? event.target : null)) close();
+            }, {capture: true, signal: listeners.signal});
+            window.addEventListener('resize', () => close(), {signal: listeners.signal});
+        }
 
         function bindFlexibleTablePreviewEditing()
         {
@@ -9909,13 +11115,89 @@ document.addEventListener(
                 bindFlexibleTablePreviewResize(preview);
                 bindFlexibleTablePreviewWidthResize(preview, editor);
 
+                let selectionDrag = null;
+                let draggedSelection = false;
+                preview.addEventListener('pointerdown', event => {
+                    if (!event.isPrimary || event.button !== 0) return;
+                    draggedSelection = false;
+                    const start = event.target.closest('[data-preview-select-cell]');
+                    if (!start || !preview.classList.contains('is-selecting')) return;
+                    selectionDrag = {start, x: event.clientX, y: event.clientY, pointerId: event.pointerId};
+                    start.setPointerCapture(event.pointerId);
+                });
+                preview.addEventListener('pointermove', event => {
+                    if (selectionDrag?.pointerId !== event.pointerId) return;
+                    if (!draggedSelection && Math.hypot(event.clientX - selectionDrag.x, event.clientY - selectionDrag.y) < 5) return;
+                    const end = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-preview-select-cell]');
+                    if (!end || !preview.contains(end)) return;
+                    draggedSelection = true;
+                    const first = selectionDrag.start.getBoundingClientRect();
+                    const last = end.getBoundingClientRect();
+                    const left = Math.min(first.left, last.left);
+                    const right = Math.max(first.right, last.right);
+                    const top = Math.min(first.top, last.top);
+                    const bottom = Math.max(first.bottom, last.bottom);
+                    preview.querySelectorAll('[data-preview-select-cell]').forEach(button => {
+                        const bounds = button.getBoundingClientRect();
+                        const covered = bounds.left < right && bounds.right > left && bounds.top < bottom && bounds.bottom > top;
+                        button.setAttribute('aria-pressed', String(covered));
+                    });
+                    updateFlexibleTableSelection(preview);
+                });
+                const finishSelectionDrag = event => {
+                    if (selectionDrag?.pointerId === event.pointerId) selectionDrag = null;
+                };
+                preview.addEventListener('lostpointercapture', finishSelectionDrag);
+                preview.addEventListener('pointerup', finishSelectionDrag);
+                preview.addEventListener('pointercancel', finishSelectionDrag);
+
+                preview.addEventListener('contextmenu', event => {
+                    const cell = event.target.closest('.flex-table-preview-cell');
+                    if (!cell) return;
+                    event.preventDefault();
+                    const keyboard = event.clientX === 0 && event.clientY === 0;
+                    const bounds = cell.getBoundingClientRect();
+                    selectFlexibleTablePreviewCell(preview, editor, cell, keyboard ? null : event.clientY);
+                    openFlexibleTableContextMenu(preview, editor, cell.querySelector('.flex-table-preview-input') ?? preview,
+                        keyboard ? bounds.left : event.clientX, keyboard ? bounds.bottom : event.clientY);
+                });
+
+                preview.addEventListener('keydown', event => {
+                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                    const cell = event.target.closest('.flex-table-preview-cell');
+                    if (!cell) return;
+                    event.preventDefault();
+                    const bounds = cell.getBoundingClientRect();
+                    selectFlexibleTablePreviewCell(preview, editor, cell);
+                    openFlexibleTableContextMenu(preview, editor, event.target, bounds.left, bounds.bottom);
+                });
+
                 preview.addEventListener('change', event => {
                     const select = event.target.closest('[data-preview-selection]');
                     if (select) editor.dataset[select.dataset.previewSelection] = select.value;
+                    if (event.target.matches('[data-preview-price-axis]') && event.target.value) {
+                        const axis = event.target.value;
+                        event.target.value = '';
+                        openFlexibleTablePriceLinks(preview, editor, axis);
+                    }
+                    if (event.target.matches('[data-preview-shipping-reference]')) {
+                        editor.dataset.shippingReference = event.target.value;
+                        renderFlexibleTableShippingDates(preview);
+                    }
                 });
 
                 preview.addEventListener('click', event => {
                     if (!(event.target instanceof Element)) return;
+                    const actionsButton = event.target.closest('[data-preview-open-context]');
+                    if (actionsButton) {
+                        if (actionsButton.getAttribute('aria-expanded') === 'true') {
+                            activeFlexibleTableContextMenu?.(true);
+                            return;
+                        }
+                        const bounds = actionsButton.getBoundingClientRect();
+                        openFlexibleTableContextMenu(preview, editor, actionsButton, bounds.left, bounds.bottom);
+                        return;
+                    }
                     const toggleSelection = event.target.closest('[data-preview-select-mode]');
                     const selectCell = event.target.closest('[data-preview-select-cell]');
                     if (toggleSelection || selectCell) {
@@ -9927,16 +11209,14 @@ document.addEventListener(
                                 button.setAttribute('aria-pressed', 'false');
                             });
                         } else {
+                            if (draggedSelection && event.detail > 0) return;
                             selectCell.setAttribute('aria-pressed', String(selectCell.getAttribute('aria-pressed') !== 'true'));
                         }
-                        const count = preview.querySelectorAll('[data-preview-select-cell][aria-pressed="true"]').length;
-                        const mergeButton = preview.querySelector('[data-preview-merge]');
-                        mergeButton.disabled = count < 2;
-                        mergeButton.textContent = count ? `Merge cells (${count})` : 'Merge cells';
-                        const deleteButton = preview.querySelector('[data-preview-delete-cells]');
-                        deleteButton.disabled = !count;
-                        deleteButton.textContent = count ? `Delete cells (${count})` : 'Delete cells';
-                        preview.querySelector('[data-preview-structure-error]').textContent = '';
+                        updateFlexibleTableSelection(preview);
+                        return;
+                    }
+                    if (event.target.closest('[data-preview-style]')) {
+                        openFlexibleTableContentStyle(preview, editor);
                         return;
                     }
                     if (event.target.closest('[data-preview-merge]')) {
@@ -9961,17 +11241,23 @@ document.addEventListener(
                     if (!previewCell) return;
                     if (event.target.closest('.flex-table-preview-resize, .flex-table-preview-resize-width')) return;
 
-                    editor.dataset.previewRow = previewCell.dataset.previewRowIndex;
-                    editor.dataset.previewColumn = previewCell.dataset.previewColumnIndex;
-                    preview.querySelector('[data-preview-selection="previewRow"]').value = editor.dataset.previewRow;
-                    preview.querySelector('[data-preview-selection="previewColumn"]').value = editor.dataset.previewColumn;
+                    selectFlexibleTablePreviewCell(preview, editor, previewCell);
 
                     if (event.target.closest('.flex-table-preview-days-button')) {
                         editFlexibleTablePreviewBusinessDays(preview, previewCell);
                         return;
                     }
+                    if (event.target.closest('.flex-table-preview-image-button')) {
+                        editFlexibleTablePreviewImage(preview, previewCell);
+                        return;
+                    }
 
+                    if (event.target.closest('[data-edit-linked-price]')) {
+                        editFlexibleTableLinkedPrice(previewCell, editor);
+                        return;
+                    }
                     if (event.target.closest('.flex-table-preview-edit-button')) {
+                        event.preventDefault();
                         const contentField = getFlexibleTableCellField(previewCell, 'content');
                         if (!contentField) return;
 
@@ -9979,20 +11265,44 @@ document.addEventListener(
                         return;
                     }
 
-                    if (!event.target.matches('.flex-table-preview-input')) {
-                        previewCell.querySelector('.flex-table-preview-input')?.focus({preventScroll: true});
+                    if (event.target.closest('.flex-table-preview-rich-content')) {
+                        if (event.target.closest('a')) event.preventDefault();
+                        return;
                     }
+                    if (!event.target.matches('.flex-table-preview-input')) {
+                        previewCell.querySelector('.flex-table-preview-input, .flex-table-preview-rich-content')?.focus({preventScroll: true});
+                    }
+                });
+
+                preview.addEventListener('dblclick', event => {
+                    const price = event.target.closest('.flex-table-preview-input[readonly]');
+                    if (price) editFlexibleTableLinkedPrice(price.closest('.flex-table-preview-cell'), editor);
+                });
+
+                preview.addEventListener('paste', event => {
+                    if (!event.target.closest('.flex-table-preview-rich-content')) return;
+                    event.preventDefault();
+                    const text = event.clipboardData?.getData('text/plain');
+                    if (text) document.execCommand('insertText', false, text);
+                });
+
+                preview.addEventListener('drop', event => {
+                    if (event.target.closest('.flex-table-preview-rich-content')) event.preventDefault();
                 });
 
                 preview.addEventListener('input', event => {
                     const input = event.target;
-                    if (!input.matches('.flex-table-preview-input')) return;
+                    const rich = input.matches('.flex-table-preview-rich-content');
+                    if (!rich && !input.matches('.flex-table-preview-input:not([readonly])')) return;
 
                     const contentField = getFlexibleTableCellField(input.closest('.flex-table-preview-cell'), 'content');
-                    if (contentField) contentField.value = input.value;
+                    if (!contentField) return;
+                    contentField.value = rich ? sanitizeRichTextEditorHtml(input.innerHTML) : input.value;
+                    const html = rich ? contentField.value : formatMultiline(input.value);
+                    const surface = contentField.closest('.rich-text-editor')?.querySelector('.rich-text-surface');
+                    if (surface) surface.innerHTML = html;
 
-                    // Resize the preview without replacing the focused textarea.
-                    input.previousElementSibling.innerHTML = formatMultiline(input.value);
+                    if (!rich) input.previousElementSibling.innerHTML = html;
                 });
             });
         }
@@ -10001,20 +11311,7 @@ document.addEventListener(
         {
             let drag = null;
 
-            const getRow = handle => {
-                const index = handle.dataset.heightRowIndex;
-                const row = preview.querySelector(`[data-preview-height-row="${index}"]`);
-                const input = preview.closest('.flex-table-editor')
-                    ?.querySelector(`.flex-table-row-editor[data-row-index="${index}"] .flex-row-height-input`);
-
-                return row && input ? {row, input} : null;
-            };
-
-            const setHeight = ({row, input}, height) => {
-                const value = normalizeFlexRowHeight(height);
-                input.value = value;
-                row.style.height = value > 0 ? `${value}px` : 'auto';
-            };
+            const getRow = handle => flexibleTablePreviewHeightTarget(preview, handle.dataset.heightRowIndex);
 
             const updateHeightLabel = ({label, row}) => {
                 label.textContent = `${Math.round(row.getBoundingClientRect().height)} px`;
@@ -10045,7 +11342,7 @@ document.addEventListener(
                 const delta = event.clientY - drag.startY;
                 if (delta !== 0 || drag.moved) {
                     drag.moved = true;
-                    setHeight(drag, Math.max(1, drag.startHeight + delta));
+                    setFlexibleTablePreviewHeight(drag, Math.max(1, drag.startHeight + delta));
                     updateHeightLabel(drag);
                 }
             });
@@ -10068,7 +11365,7 @@ document.addEventListener(
                 const step = event.shiftKey ? 10 : 1;
                 const height = target.row.getBoundingClientRect().height;
                 const delta = event.key === 'ArrowUp' ? -step : step;
-                setHeight(target, event.key === 'Home' ? 0 : Math.max(1, height + delta));
+                setFlexibleTablePreviewHeight(target, event.key === 'Home' ? 0 : Math.max(1, height + delta));
             });
         }
 
@@ -10269,6 +11566,14 @@ document.addEventListener(
 
                         }
 
+
+                        const incompletePriceRow = data.rows.findIndex(row => row.cells.some(cell =>
+                            cell.price_rule_id && (!/^\d+$/.test(cell.price_quantity) || Number(cell.price_quantity) < 1 || Number(cell.price_quantity) > 1000000000)
+                        ));
+                        if (incompletePriceRow !== -1) {
+                            error = `Custom Table ${blockId}, row ${incompletePriceRow + 1}: enter a valid quantity for each linked price cell.`;
+                            return;
+                        }
 
                         const tableLayout =
                             buildFlexibleTableLayout(
@@ -10781,8 +12086,16 @@ document.addEventListener(
                     <label for="gallery-columns-${block.id}">Images per row</label>
                     <select id="gallery-columns-${block.id}" class="form-control product-field"
                         data-block-id="${block.id}" data-field="columns">
-                        <option value="2" ${Number(content.columns) === 3 ? '' : 'selected'}>2 images per row</option>
-                        <option value="3" ${Number(content.columns) === 3 ? 'selected' : ''}>3 images per row</option>
+                        ${[2, 3, 4].map(columns => `<option value="${columns}" ${Number(content.columns) === columns ? 'selected' : ''}>${columns} images per row</option>`).join('')}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="gallery-thumbnail-layout-${block.id}">Thumbnail layout</label>
+                    <select id="gallery-thumbnail-layout-${block.id}" class="form-control product-field"
+                        data-block-id="${block.id}" data-field="thumbnail_layout">
+                        <option value="in_column">Below the main image</option>
+                        <option value="full_width" ${content.thumbnail_layout === 'full_width' ? 'selected' : ''}>Full width below the layout row</option>
                     </select>
                 </div>
 
@@ -10925,6 +12238,13 @@ document.addEventListener(
                         Add several photos. Each photo can have a display image and a larger image for the modal viewer.
                     </small>
 
+                    <div class="form-group">
+                        <label for="multi-photo-appearance-${escapeHtml(block.id)}">Appearance</label>
+                        <select id="multi-photo-appearance-${escapeHtml(block.id)}" class="form-control multi-photo-appearance">
+                            <option value="grid">Grid</option>
+                            <option value="carousel" ${content.appearance === 'carousel' ? 'selected' : ''}>Carousel</option>
+                        </select>
+                    </div>
 
                     <div
                         class="multi-photo-list"
@@ -13331,6 +14651,8 @@ document.addEventListener(
                                     schedule.days
                                     ?? 0,
 
+                                message: schedule.message ?? '',
+
                                 background_color: normalizeHexColor(schedule.background_color, ({blue:'#bee0fa',pink:'#f8cecc',cyan:'#c5f1f1',orange:'#ffe0b8',gray:'#e5e5e5'})[schedule.theme] || '#bee0fa'),
 
                                 theme:
@@ -13685,6 +15007,10 @@ document.addEventListener(
                     </div>
 
 
+                    <label class="form-group d-block">
+                        Table message (Stacked, optional)
+                        <input type="text" class="form-control schedule-item-field" data-field="message" maxlength="2000" value="${escapeHtml(schedule.message ?? '')}">
+                    </label>
                     <div class="form-group"><label>Summary Table: Item Background</label><input type="color" class="form-control schedule-item-field" data-field="background_color" value="${normalizeHexColor(schedule.background_color, ({blue:'#bee0fa',pink:'#f8cecc',cyan:'#c5f1f1',orange:'#ffe0b8',gray:'#e5e5e5'})[schedule.theme] || '#bee0fa')}"></div>
                     <div class="row">
 
@@ -14612,7 +15938,9 @@ document.addEventListener(
                                         >
 
                                             ${escapeHtml(
-                                                data.intro_text
+                                                schedule.message || (schedule.theme === 'cyan'
+                                                    ? '今、この製品をご注文頂いた場合の出荷予定日を表示中'
+                                                    : data.intro_text)
                                             )}
 
                                         </th>
@@ -15429,7 +16757,7 @@ document.addEventListener(
                     </div>
 
                     <div class="single-image-preview-box mb-2 p-1 border rounded bg-light text-center ${hasImg ? '' : 'd-none'}" style="max-height: 120px;">
-                        <img src="${escapeHtml(value)}" class="img-fluid single-image-preview" style="max-height: 110px; object-fit: contain;">
+                        <img ${hasImg ? `src="${escapeHtml(value)}"` : ''} class="img-fluid single-image-preview" style="max-height: 110px; object-fit: contain;">
                     </div>
 
                     <div class="input-group input-group-sm">
@@ -15480,11 +16808,17 @@ document.addEventListener(
                         </div>
                     </div>
                     ${imageUploaderInput(blockId, 'swatch_image_url', 'Sample image', item.image_url ?? '', false)}
+                    <label class="d-block">Zoom image URL (optional)
+                        <input class="form-control form-control-sm" maxlength="2000" data-image-swatch-zoom-url value="${escapeHtml(item.zoom_url ?? '')}">
+                    </label>
                     <div class="form-row">
-                        <label class="col-sm-6">Label
+                        <label class="col-md-4">Label
                             <input class="form-control" maxlength="150" data-image-swatch-label value="${escapeHtml(item.label ?? '')}">
                         </label>
-                        <label class="col-sm-6">Alt Text
+                        <label class="col-md-4">Text below image
+                            <input class="form-control" maxlength="500" data-image-swatch-caption value="${escapeHtml(item.caption ?? '')}">
+                        </label>
+                        <label class="col-md-4">Alt Text
                             <input class="form-control" maxlength="500" data-image-swatch-alt value="${escapeHtml(item.alt ?? '')}">
                         </label>
                     </div>
@@ -15494,15 +16828,27 @@ document.addEventListener(
 
         function imageSwatchesEditor(block, content)
         {
-            const width = Math.max(48, Math.min(240, Number(block.settings?.swatch_width ?? 106))) || 106;
+            const width = Math.max(48, Math.min(600, Number(block.settings?.swatch_width ?? 106))) || 106;
             const gap = Math.max(0, Math.min(48, Number(block.settings?.swatch_gap ?? 10))) || 0;
+            const columns = [1, 2, 3, 4, 5, 6, 7, 8].includes(Number(block.settings?.swatch_columns)) ? Number(block.settings.swatch_columns) : 0;
+            const mobileColumns = [1, 2, 3, 4].includes(Number(block.settings?.swatch_mobile_columns)) ? Number(block.settings.swatch_mobile_columns) : 0;
+            const labelPosition = block.settings?.swatch_label_position === 'top' ? 'top' : 'bottom';
+            const openModal = block.settings?.swatch_open_modal === true
+                || block.settings?.swatch_open_modal === 1
+                || block.settings?.swatch_open_modal === '1';
+            const showZoomHint = ![false, 0, '0'].includes(block.settings?.swatch_show_zoom_hint);
             const items = Array.isArray(content.swatches) ? content.swatches.slice(0, 50) : [];
+            const limitWidth = [true, 1, '1'].includes(block.settings?.swatch_limit_column_width);
+            const previewClasses = `image-swatches${columns ? ' image-swatches--columns' : ''}${mobileColumns ? ' image-swatches--mobile-columns' : ''}${limitWidth ? ' image-swatches--limited-columns' : ''}`;
+            const gridStyle = `${columns ? `--image-swatch-columns:${columns};` : ''}${mobileColumns ? `--image-swatch-mobile-columns:${mobileColumns};` : ''}`;
             return `
-                <div data-image-swatches-editor data-block-id="${escapeHtml(block.id)}">
+                <div data-image-swatches-editor data-block-id="${escapeHtml(block.id)}" data-label-position="${labelPosition}"
+                    data-open-modal="${openModal ? '1' : '0'}" data-show-zoom-hint="${showZoomHint ? '1' : '0'}"
+                    data-zoom-hint-text="${escapeHtml(block.settings?.swatch_zoom_hint_text ?? '')}">
                     <div data-image-swatch-list>${items.map(item => imageSwatchEditorRow(block.id, item)).join('')}</div>
                     <button type="button" class="btn btn-sm btn-outline-primary" data-image-swatch-action="add">Add sample</button>
                     <div class="small font-weight-bold mt-3 mb-2">Swatches preview</div>
-                    <div class="image-swatches" data-image-swatch-preview style="--image-swatch-width:${width}px;--image-swatch-gap:${gap}px"></div>
+                    <div class="${previewClasses}" data-image-swatch-preview style="--image-swatch-width:${width}px;--image-swatch-gap:${gap}px;${gridStyle}"></div>
                 </div>
             `;
         }
@@ -15511,7 +16857,9 @@ document.addEventListener(
         {
             return {swatches: [...editor.querySelectorAll('[data-image-swatch-row]')].map(row => ({
                 image_url: row.querySelector('.single-image-input-value').value.trim(),
+                zoom_url: row.querySelector('[data-image-swatch-zoom-url]').value.trim(),
                 label: row.querySelector('[data-image-swatch-label]').value.trim(),
+                caption: row.querySelector('[data-image-swatch-caption]').value.trim(),
                 alt: row.querySelector('[data-image-swatch-alt]').value.trim(),
             })).filter(item => item.image_url !== '')};
         }
@@ -15525,6 +16873,9 @@ document.addEventListener(
                 const list = editor.querySelector('[data-image-swatch-list]');
                 const preview = editor.querySelector('[data-image-swatch-preview]');
                 const add = editor.querySelector('[data-image-swatch-action="add"]');
+                const labelPosition = editor.dataset.labelPosition === 'top' ? 'top' : 'bottom';
+                const openModal = editor.dataset.openModal === '1';
+                const showZoomHint = editor.dataset.showZoomHint !== '0';
                 const refresh = () => {
                     const rows = [...list.children];
                     rows.forEach((row, index) => {
@@ -15535,10 +16886,17 @@ document.addEventListener(
                     const items = collectImageSwatches(editor).swatches.flatMap(item => {
                         const src = normalizeRichTextImageUrl(item.image_url);
                         if (!src) return [];
+                        const label = item.label ? `<div class="image-swatches__label">${escapeHtml(item.label)}</div>` : '';
+                        const caption = item.caption ? `<figcaption class="image-swatches__caption">${escapeHtml(item.caption)}</figcaption>` : '';
+                        const zoomHint = openModal && showZoomHint
+                            ? `<small class="image-swatches__zoom-hint">${escapeHtml(editor.dataset.zoomHintText || '📷クリックすると拡大します')}</small>` : '';
                         return `
                             <figure class="image-swatches__item">
+                                ${labelPosition === 'top' ? label : ''}
                                 <img class="image-swatches__image" src="${escapeHtml(src)}" alt="${escapeHtml(item.alt || item.label)}">
-                                ${item.label ? `<figcaption class="image-swatches__label">${escapeHtml(item.label)}</figcaption>` : ''}
+                                ${zoomHint}
+                                ${labelPosition === 'bottom' ? label : ''}
+                                ${caption}
                             </figure>
                         `;
                     });
@@ -15668,6 +17026,22 @@ document.addEventListener(
 
         function bindSingleImageUploaders()
         {
+            document.querySelectorAll('.single-image-input-value').forEach(input => {
+                input.oninput = function () {
+                    const wrapper = this.closest('.single-image-uploader-wrapper');
+                    const previewBox = wrapper.querySelector('.single-image-preview-box');
+                    const img = wrapper.querySelector('.single-image-preview');
+                    const url = this.value.trim();
+
+                    previewBox.classList.toggle('d-none', url === '');
+                    if (url === '') {
+                        img.removeAttribute('src');
+                    } else {
+                        img.src = url;
+                    }
+                };
+            });
+
             document
                 .querySelectorAll('.btn-upload-single-image')
                 .forEach(function (btn) {
@@ -15701,13 +17075,6 @@ document.addEventListener(
                             if (textInput) {
                                 textInput.value = url;
                                 textInput.dispatchEvent(new Event('input', { bubbles: true }));
-                            }
-
-                            const previewBox = wrapper?.querySelector('.single-image-preview-box');
-                            const img = wrapper?.querySelector('.single-image-preview');
-                            if (previewBox && img) {
-                                img.src = url;
-                                previewBox.classList.remove('d-none');
                             }
 
                             if (status) {
@@ -15773,7 +17140,9 @@ document.addEventListener(
             value,
             contentFormat = 'plain',
             textSize = 'normal',
-            valueField = 'content'
+            valueField = 'content',
+            appearanceSettings = null,
+            isTableCell = false
         )
         {
             const normalizedTextSize =
@@ -15786,6 +17155,10 @@ document.addEventListener(
                     ? textSize
                     : 'normal';
 
+            const hasBubble = appearanceSettings?.text_appearance === 'thought_bubble';
+            const bubbleColor = /^#[0-9a-f]{6}$/i.test(appearanceSettings?.bubble_color ?? '')
+                ? appearanceSettings.bubble_color
+                : '#fff2cc';
 
             return `
 
@@ -15808,8 +17181,10 @@ document.addEventListener(
                         }"
                     >
 
-                        <div class="rich-text-display-size-control">
+                        ${isTableCell ? '' : `<div class="rich-text-display-size-control">
 
+                            <div ${appearanceSettings ? 'class="d-flex flex-wrap align-items-end" style="gap: 12px"' : ''}>
+                            <div>
                             <label>
                                 Text Size
                             </label>
@@ -15855,8 +17230,26 @@ document.addEventListener(
                                 </option>
 
                             </select>
+                            </div>
 
-                        </div>
+                            ${appearanceSettings ? `
+                                <div>
+                                    <label for="text-appearance-${escapeHtml(blockId)}">Appearance</label>
+                                    <select id="text-appearance-${escapeHtml(blockId)}" class="form-control product-field"
+                                        data-block-id="${escapeHtml(blockId)}" data-field="text_appearance">
+                                        <option value="plain">Plain</option>
+                                        <option value="thought_bubble" ${hasBubble ? 'selected' : ''}>Thought Bubble</option>
+                                    </select>
+                                </div>
+                                <div data-bubble-color-control ${hasBubble ? '' : 'hidden'}>
+                                    <label for="text-bubble-color-${escapeHtml(blockId)}">Bubble color</label>
+                                    <input id="text-bubble-color-${escapeHtml(blockId)}" type="color" class="form-control product-field"
+                                        data-block-id="${escapeHtml(blockId)}" data-field="bubble_color" value="${escapeHtml(bubbleColor)}">
+                                </div>
+                            ` : ''}
+                            </div>
+
+                        </div>`}
 
                         <div class="rich-text-toolbar">
 
@@ -15931,6 +17324,7 @@ document.addEventListener(
                             <button type="button" class="btn btn-sm btn-light rich-text-image-upload" title="Upload an image, or drag image files into the text area">Image</button>
                             <input type="file" class="d-none rich-text-image-input" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml">
                             <button type="button" class="btn btn-sm btn-light rich-text-image-url" title="Insert an image from a URL">Image URL</button>
+                            <button type="button" class="btn btn-sm btn-light rich-text-image-row-insert" title="Insert a row with headings and image cells">Image Row</button>
                             <span class="small text-muted rich-text-image-status" role="status" aria-live="polite"></span>
 
 
@@ -15997,7 +17391,7 @@ document.addEventListener(
 
 
                         <div
-                            class="rich-text-surface ${
+                            class="rich-text-surface ${isTableCell ? 'flex-cell-rich-text-surface' : ''} ${
                                 normalizedTextSize
                                 ===
                                 'small'
@@ -16013,26 +17407,26 @@ document.addEventListener(
 
                         <textarea
                             hidden
-                            class="product-field rich-text-value"
+                            class="${isTableCell ? 'flex-cell-field' : 'product-field'} rich-text-value"
                             data-block-id="${escapeHtml(
                                 blockId
                             )}"
                             data-field="${escapeHtml(
                                 valueField
                             )}"
-                        >${escapeHtml(
+                        >${isTableCell ? '\n' : ''}${escapeHtml(
                             value
                         )}</textarea>
 
 
                         <input
                             type="hidden"
-                            class="product-field"
+                            class="${isTableCell ? 'flex-cell-field' : 'product-field'}"
                             data-block-id="${escapeHtml(
                                 blockId
                             )}"
                             data-field="content_format"
-                            value="html"
+                            value="${isTableCell && contentFormat !== 'html' ? 'plain' : 'html'}"
                         >
 
                     </div>
@@ -16230,7 +17624,7 @@ document.addEventListener(
 
 
                     if (
-                        property === 'color'
+                        ['color', 'background-color', 'background'].includes(property)
                     ) {
 
                         const color =
@@ -16244,7 +17638,7 @@ document.addEventListener(
                         ) {
 
                             normalized.push(
-                                `color:${color}`
+                                `${property === 'color' ? 'color' : 'background-color'}:${color}`
                             );
 
                         }
@@ -16394,6 +17788,13 @@ document.addEventListener(
                     'A',
                     'SPAN',
                     'IMG',
+                    'TABLE',
+                    'THEAD',
+                    'TBODY',
+                    'TFOOT',
+                    'TR',
+                    'TH',
+                    'TD',
                 ]);
 
 
@@ -16479,6 +17880,8 @@ document.addEventListener(
                         const imageAlt = element.tagName === 'IMG'
                             ? (element.getAttribute('alt') || '').slice(0, 500)
                             : '';
+                        const isRichTextImageRow = element.tagName === 'TABLE'
+                            && element.classList.contains('rich-text-image-row');
 
                         if (element.tagName === 'IMG' && imageSource === null) {
                             element.remove();
@@ -16523,6 +17926,8 @@ document.addEventListener(
                             element.setAttribute('src', imageSource);
                             if (imageAlt) element.setAttribute('alt', imageAlt);
                         }
+
+                        if (isRichTextImageRow) element.classList.add('rich-text-image-row');
 
                         if (
                             fontColor !== null
@@ -16641,14 +18046,15 @@ document.addEventListener(
             visit(editor);
         }
 
-        function bindRichTextEditors()
+        function bindRichTextEditors(root = document)
         {
-            document
+            root
                 .querySelectorAll(
                     '[data-rich-text-editor]'
                 )
                 .forEach(
                     function (wrapper) {
+                        if (wrapper.dataset.richTextBound) return;
 
                         const editor =
                             wrapper.querySelector(
@@ -16672,10 +18078,17 @@ document.addEventListener(
 
                         }
 
+                        wrapper.dataset.richTextBound = '1';
+                        const cellFormat = wrapper.querySelector('.flex-cell-field[data-field="content_format"]');
 
                         const initialValue =
                             valueField.value;
 
+                        const appearance = wrapper.querySelector('[data-field="text_appearance"]');
+                        const bubbleColorControl = wrapper.querySelector('[data-bubble-color-control]');
+                        appearance?.addEventListener('change', () => {
+                            bubbleColorControl.hidden = appearance.value !== 'thought_bubble';
+                        });
 
                         editor.innerHTML =
                             wrapper.dataset
@@ -16730,6 +18143,10 @@ document.addEventListener(
                                         editor.innerHTML
                                     );
 
+                                if (cellFormat) {
+                                    cellFormat.value = 'html';
+                                    valueField.dispatchEvent(new Event('input', {bubbles: true}));
+                                }
                             };
 
 
@@ -17252,6 +18669,7 @@ document.addEventListener(
                         const imageButton = wrapper.querySelector('.rich-text-image-upload');
                         const imageInput = wrapper.querySelector('.rich-text-image-input');
                         const imageUrlButton = wrapper.querySelector('.rich-text-image-url');
+                        const imageRowButton = wrapper.querySelector('.rich-text-image-row-insert');
                         const imageStatus = wrapper.querySelector('.rich-text-image-status');
 
                         const insertImage = function (url, alt = '', insertionRange = savedRange) {
@@ -17289,6 +18707,43 @@ document.addEventListener(
                                 event.preventDefault();
                                 saveSelection();
                             });
+                        });
+                        imageRowButton?.addEventListener('mousedown', function (event) {
+                            event.preventDefault();
+                            saveSelection();
+                        });
+                        imageRowButton?.addEventListener('click', function () {
+                            const headingInput = prompt('Enter one heading per column, separated with |. Use 1 to 4 headings.', '丸 | 四角');
+                            if (headingInput === null) return;
+
+                            const headings = headingInput.split('|').map(value => value.trim()).filter(Boolean);
+                            if (!headings.length || headings.length > 4) {
+                                imageStatus.textContent = 'Enter between 1 and 4 headings separated with |.';
+                                return;
+                            }
+
+                            const headingCells = headings.map(heading => `<th>${escapeHtml(heading)}</th>`).join('');
+                            const imageCells = headings.map(() => '<td><p><br></p></td>').join('');
+                            const rowHtml = `<table class="rich-text-image-row"><thead><tr>${headingCells}</tr></thead><tbody><tr>${imageCells}</tr></tbody></table><p><br></p>`;
+
+                            editor.focus({preventScroll: true});
+                            if (savedRange && editor.contains(savedRange.commonAncestorContainer)) {
+                                restoreSelection();
+                            } else {
+                                const range = document.createRange();
+                                range.selectNodeContents(editor);
+                                range.collapse(false);
+                                const selection = window.getSelection();
+                                selection.removeAllRanges();
+                                selection.addRange(range);
+                            }
+
+                            document.execCommand('insertHTML', false, rowHtml);
+                            savedRange = null;
+                            saveSelection();
+                            sync();
+                            editor.dispatchEvent(new Event('input', {bubbles: true}));
+                            imageStatus.textContent = 'Image row added. Click an empty cell, then choose Image to upload a picture.';
                         });
                         imageButton?.addEventListener('click', () => imageInput?.click());
                         imageUrlButton?.addEventListener('click', function () {
@@ -17464,7 +18919,7 @@ document.addEventListener(
                         );
 
 
-                        sync();
+                        if (!cellFormat) sync();
 
                     }
                 );
@@ -17487,21 +18942,8 @@ document.addEventListener(
                 <div
                     class="related-blogs-editor"
                     data-related-blogs-block="${escapeHtml(block.id)}"
+                    data-related-blogs-title="${escapeHtml(content.title ?? '')}"
                 >
-
-                    <div class="form-group">
-                        <label>Accordion Title</label>
-
-                        <input
-                            type="text"
-                            class="form-control related-blogs-title"
-                            value="${escapeHtml(
-                                content.title
-                                || '関連記事'
-                            )}"
-                        >
-                    </div>
-
 
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <strong>Articles</strong>
@@ -17787,6 +19229,9 @@ document.addEventListener(
             document.querySelectorAll('[data-ue-editor]').forEach(function (editor) {
                 result[editor.dataset.blockId] = window.UsageExamplesEditor.collect(editor);
             });
+            document.querySelectorAll('[data-product-features-editor]').forEach(function (editor) {
+                result[editor.dataset.blockId] = window.ProductFeaturesEditor.collect(editor);
+            });
             document.querySelectorAll('[data-pc-editor]').forEach(function (editor) {
                 result[editor.dataset.blockId] = window.ProductCatalogEditor.collect(editor);
             });
@@ -17997,6 +19442,8 @@ document.addEventListener(
                         ].photos =
                             photos;
 
+                        result[blockId].appearance =
+                            editor.querySelector('.multi-photo-appearance')?.value ?? 'grid';
 
                         result[
                             blockId
@@ -18115,16 +19562,7 @@ document.addEventListener(
 
 
                         result[blockId] = {
-                            title:
-                                String(
-                                    editor
-                                        .querySelector(
-                                            '.related-blogs-title'
-                                        )
-                                        ?.value
-                                    ?? ''
-                                )
-                                .trim(),
+                            title: (editor.dataset.relatedBlogsTitle ?? '').trim(),
 
                             articles:
                                 Array
@@ -19135,6 +20573,8 @@ document.addEventListener(
                     'Image',
                 image_detail_pair:
                     'Image Detail Pair',
+                multi_photo:
+                    'Multi Photo',
                 image_swatches:
                     'Image Swatches',
 
@@ -19175,6 +20615,7 @@ document.addEventListener(
                     'OptionCardGrid',
 
                 usage_examples: 'Usage Examples',
+                product_features: 'Product Features',
                 product_catalog: 'Product Catalog',
                 custom_faq: 'Custom FAQ',
                 x_posts: 'X Posts',

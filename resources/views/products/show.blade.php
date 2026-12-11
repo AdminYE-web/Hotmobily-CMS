@@ -6,10 +6,14 @@
         $isProductDataPage = $product instanceof \App\Models\ProductDataPage;
         $isStandaloneCustomPage = $product instanceof \App\Models\CustomPage;
         $isStandaloneGuidePage = $product instanceof \App\Models\GuidePage;
+        $canonicalOverride = $product instanceof \App\Models\Product ? $product->canonical_url : null;
+        $structuredData = $product instanceof \App\Models\Product
+            ? \App\Support\ProductStructuredData::schema($product->structured_data)
+            : null;
     @endphp
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 
-    <title>{{ $product->name }}</title>
+    <title>{{ filled($product->meta_title ?? null) ? $product->meta_title : $product->name }}</title>
 
     @if (filled($product->meta_keywords))
         <meta name="keywords" content="{{ $product->meta_keywords }}">
@@ -19,10 +23,13 @@
         <meta name="description" content="{{ $product->meta_description }}">
     @endif
 
-    <meta name="robots" content="index,follow">
+    <meta name="robots" content="{{ ($product instanceof \App\Models\Product ? $product->meta_robots : null) ?? \App\Models\Product::DEFAULT_META_ROBOTS }}">
 
-    <link rel="canonical" href="{{ $isStandaloneCustomPage ? url('/' . $product->slug) : ($isStandaloneGuidePage ? url('/guide/' . $product->slug) : url('/products/' . $product->slug)) }}">
+    <link rel="canonical" href="{{ $canonicalOverride ?: ($isStandaloneCustomPage ? url('/' . $product->slug) : ($isStandaloneGuidePage ? url('/guide/' . $product->slug) : url('/products/' . $product->slug))) }}">
 
+    @if ($structuredData)
+        <script type="application/ld+json">{!! json_encode($structuredData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!}</script>
+    @endif
 
     {{--
     The storefront shell (header, navigation, sidebar and footer) is the
@@ -40,17 +47,19 @@
 <link rel="stylesheet" href="{{ asset('css/image-detail-pair.css') }}?v={{ filemtime(public_path('css/image-detail-pair.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/image-swatches.css') }}?v={{ filemtime(public_path('css/image-swatches.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/custom-table-business-days.css') }}?v={{ filemtime(public_path('css/custom-table-business-days.css')) }}">
+<script src="{{ asset('js/shipping-date-calculator.js') }}?v={{ filemtime(public_path('js/shipping-date-calculator.js')) }}"></script>
 <script defer src="{{ asset('js/custom-table-business-days.js') }}?v={{ filemtime(public_path('js/custom-table-business-days.js')) }}"></script>
 <link rel="stylesheet" href="{{ asset('css/heading-editor.css') }}?v={{ filemtime(public_path('css/heading-editor.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/button-group.css') }}?v={{ filemtime(public_path('css/button-group.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/youtube-tags.css') }}?v={{ filemtime(public_path('css/youtube-tags.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/product-anatomy.css') }}?v={{ filemtime(public_path('css/product-anatomy.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/gallery-showcase.css') }}?v={{ filemtime(public_path('css/gallery-showcase.css')) }}">
-<link rel="stylesheet" href="{{ asset('css/usage-examples.css') }}">
+<link rel="stylesheet" href="{{ asset('css/usage-examples.css') }}?v={{ filemtime(public_path('css/usage-examples.css')) }}">
+<link rel="stylesheet" href="{{ asset('css/product-features.css') }}?v={{ filemtime(public_path('css/product-features.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/product-catalog.css') }}">
     <link rel="stylesheet" href="{{ asset('css/custom-faq.css') }}">
     <link rel="stylesheet" href="{{ asset('css/x-posts.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/product-details-price.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/product-details-price.css') }}?v={{ filemtime(public_path('css/product-details-price.css')) }}">
 
 
     @if ($product->slug === 'rubberstrap')
@@ -205,6 +214,15 @@
             text-align: left;
         }
 
+        .store-product-title.store-product-title--compact-bar {
+            padding: 3px 3px 3px 10px;
+            margin: 0;
+            font-family: Arial, "Hiragino Sans", "Noto Sans JP", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+            font-size: 20px;
+            font-weight: 500;
+            line-height: normal;
+        }
+
 
         .store-product-meta {
             display: flex;
@@ -302,6 +320,17 @@
             opacity: .65;
 
             transition: .2s;
+        }
+
+        .product-layout-row.product-layout-row--full-gallery-thumbnails {
+            flex-wrap: wrap !important;
+        }
+
+        .store-gallery-thumbnails--full-width {
+            box-sizing: border-box;
+            flex: 0 0 100%;
+            min-width: 0;
+            padding-inline: 8px;
         }
 
 
@@ -515,11 +544,84 @@
             white-space: normal;
         }
 
+        .store-rich-text--thought-bubble {
+            position: relative;
+            isolation: isolate;
+            margin: 16px 18px 28px;
+            padding: 20px;
+            border-radius: 30px;
+            background-color: var(--thought-bubble-color);
+            text-align: center;
+            overflow-wrap: anywhere;
+        }
+
+        .store-rich-text--thought-bubble::before,
+        .store-rich-text--thought-bubble::after {
+            position: absolute;
+            z-index: -1;
+            border-radius: 50%;
+            background-color: var(--thought-bubble-color);
+            content: "";
+        }
+
+        .store-rich-text--thought-bubble::before {
+            top: -11px;
+            left: 28px;
+            width: 44px;
+            height: 44px;
+            box-shadow: -49px 30px 0 -12px var(--thought-bubble-color);
+        }
+
+        .store-rich-text--thought-bubble::after {
+            right: 26px;
+            bottom: -10px;
+            width: 30px;
+            height: 30px;
+            box-shadow: 40px -34px 0 0 var(--thought-bubble-color),
+                -24px 17px 0 -6px var(--thought-bubble-color),
+                -5px 25px 0 -10px var(--thought-bubble-color);
+        }
+
+        .store-rich-text--thought-bubble > :first-child { margin-top: 0; }
+        .store-rich-text--thought-bubble > :last-child { margin-bottom: 0; }
+
 
         .store-rich-text img,
         .store-step-information-text img {
             max-width: 100%;
             height: auto;
+        }
+
+        .store-rich-text table.rich-text-image-row {
+            width: 100%;
+            margin: 8px 0;
+            table-layout: fixed;
+            border-collapse: collapse;
+        }
+
+        .store-rich-text table.rich-text-image-row th,
+        .store-rich-text table.rich-text-image-row td {
+            padding: 4px;
+            border: 0;
+            text-align: center;
+            vertical-align: top;
+        }
+
+        .store-rich-text table.rich-text-image-row th {
+            padding-bottom: 12px;
+            font-weight: 700;
+        }
+
+        .store-rich-text table.rich-text-image-row td p {
+            margin: 0;
+        }
+
+        .store-rich-text table.rich-text-image-row td img {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            height: auto;
+            margin: 0 auto;
         }
 
         .store-rich-text-small {
@@ -804,7 +906,8 @@
         .store-multi-photo-item {
             flex: 0 0 auto;
             width: auto;
-            max-width: none;
+            min-width: 0;
+            max-width: 100%;
             padding: 0;
             border: 0;
             background: transparent;
@@ -833,12 +936,111 @@
             width: auto;
         }
 
+        .store-multi-photo-carousel {
+            position: relative;
+            aspect-ratio: 1;
+            touch-action: pan-y pinch-zoom;
+        }
+
+        .store-multi-photo-carousel [hidden] { display: none; }
+
+        .store-multi-photo-carousel .store-multi-photo-item {
+            width: 100%;
+            height: 100%;
+        }
+
+        .store-multi-photo-carousel .store-multi-photo-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .store-multi-photo-carousel .store-multi-photo-item:not([hidden]) {
+                animation: multi-photo-slide-in 160ms ease-out;
+            }
+        }
+
+        @keyframes multi-photo-slide-in {
+            from { opacity: .55; }
+            to { opacity: 1; }
+        }
+
+        .multi-photo-carousel-controls {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
+
+        .multi-photo-carousel-controls button { pointer-events: auto; }
+
+        .multi-photo-carousel-arrow {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            transform: translateY(-50%);
+            display: grid;
+            place-items: center;
+            width: 38px;
+            height: 44px;
+            padding: 0;
+            border: 0;
+            border-radius: 4px;
+            color: #ef8500;
+            background-color: rgb(255 255 255 / .72);
+            cursor: pointer;
+        }
+
+        .multi-photo-carousel-arrow.is-next { right: 0; left: auto; }
+
+        .multi-photo-carousel-arrow::before {
+            width: 16px;
+            height: 16px;
+            border: solid currentColor;
+            border-width: 0 0 2px 2px;
+            transform: rotate(45deg);
+            content: "";
+        }
+
+        .multi-photo-carousel-arrow.is-next::before { transform: rotate(225deg); }
+
+        .multi-photo-carousel-dots {
+            position: absolute;
+            inset: auto 8px 5px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .multi-photo-carousel-dots button {
+            width: 28px;
+            height: 28px;
+            display: grid;
+            place-items: center;
+            border: 0;
+            border-radius: 50%;
+            padding: 0;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .multi-photo-carousel-dots button::before {
+            width: 20px;
+            height: 20px;
+            box-sizing: border-box;
+            border-radius: 50%;
+            border: 1px solid #fff;
+            background: #bcbcbc;
+            content: "";
+        }
+
+        .multi-photo-carousel-dots [aria-current]::before { background: #ef8500; }
+
 
         @media (max-width: 768px) {
             .store-multi-photo-item {
                 flex: 0 1 100%;
                 width: 100%;
-                max-width: 100%;
             }
 
             .store-multi-photo-item.store-image-modal-trigger {
@@ -907,6 +1109,7 @@
 
         .store-image-modal-close {
             position: absolute;
+            z-index: 2;
             top: 4px;
             right: 10px;
             width: 36px;
@@ -1330,27 +1533,24 @@
 
 
         .store-accordion-content {
-            max-height: 0;
+            display: grid;
+            grid-template-rows: 0fr;
+            grid-template-columns: minmax(0, 1fr);
+            padding: 0 10px;
+            visibility: hidden;
+            transition: grid-template-rows .3s, padding .3s, visibility .3s;
+        }
 
+        .store-accordion-body {
+            min-height: 0;
             overflow: hidden;
-
-            padding:
-                0 10px 0;
-
-            transition:
-                max-height .5s cubic-bezier(0,
-                    1,
-                    0,
-                    1),
-                padding .3s;
         }
 
 
         .store-accordion-input:checked~.store-accordion-content {
-            max-height: 2000px;
-
-            padding:
-                20px 10px 10px;
+            grid-template-rows: 1fr;
+            padding: 20px 10px 10px;
+            visibility: visible;
         }
 
 
@@ -1947,6 +2147,12 @@
                             1fr));
             }
 
+            [data-gallery-full-width] .store-gallery-thumbnails {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 4px;
+                margin-top: 2px;
+            }
+
 
             .store-product-title {
                 font-size: 19px;
@@ -2010,9 +2216,9 @@
             border-bottom: 1px solid #ddd;
         }
 
-        .tab-link {
+        .store-option-card-grid .tab-link {
             flex: 1;
-            padding: 14px 20px;
+            padding: 15px 20px;
             border: none;
             background: #faf7f5;
             cursor: pointer;
@@ -2020,22 +2226,22 @@
             color: #e67e22;
             white-space: nowrap;
             border-right: 1px solid #ddd;
-            border-top: 1px solid #ddd;
-            border-bottom: 1px solid #ddd;
-            font-size: 15px;
+            border-top: 4px solid transparent;
+            border-bottom: 1px solid transparent;
+            font-size: 13px;
             transition: all .2s;
             text-align: center;
         }
 
-        .tab-link:first-child {
-            border-left: 1px solid #ddd;
+        .store-option-card-grid .tab-link:focus:not(:focus-visible) {
+            outline: none;
         }
 
-        .tab-link.active {
+        .store-option-card-grid .tab-link.active {
             background: #fff;
             border-top: 4px solid #e67e22;
-            border-left: 1px solid #ddd;
-            border-right: 1px solid #ddd;
+            border-left: 1px solid #e67e22;
+            border-right: 1px solid #e67e22;
             color: #e67e22;
             border-bottom: 1px solid #fff;
             margin-bottom: -1px;
@@ -2043,7 +2249,7 @@
 
         .tab-content {
             display: none;
-            padding: 20px 0 0 !important;
+            padding: 10px 0 0 !important;
             background: #fff !important;
         }
 
@@ -2070,52 +2276,48 @@
         }
 
         .option-parts-row {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: flex-start;
-            gap: 0;
-            margin: 0;
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            row-gap: 8px;
         }
 
-        .mt-10-part-4 {
-            flex: 0 0 25%;
-            max-width: 25%;
-            padding: 0 0 6px;
+        .option-part-card {
+            min-width: 0;
             text-align: center;
-            box-sizing: border-box;
+            line-height: 1.3;
         }
 
-        .mt-10-part-4 img.picpro {
-            max-width: 100%;
-            width: 100%;
-            height: auto;
-            margin: 0;
-            border: 1px solid #eee;
+        .option-part-image {
+            display: block;
+            aspect-ratio: 1;
+            overflow: hidden;
+            border: 1px solid #d2d2d2;
             border-radius: 4px;
-            background: #fafafa;
-            transition: transform .2s;
+            background: #fff;
+            box-shadow: 0 2px 5px #0002;
+            margin-bottom: 4px;
         }
 
-        .option-parts-row > .mt-10-part-4 > br {
-            display: none;
+        .option-part-image img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
         }
 
-        .mt-10-part-4 img.picpro:hover {
-            transform: scale(1.04);
-        }
-
-        .part-price {
-            font-weight: 700;
-            color: #333;
-            margin: 6px 0 2px;
+        .option-part-card .part-price,
+        .option-part-card .part-price-with-tax {
             font-size: 14px;
         }
 
-        .part-zoom {
+        .option-part-card .part-price { color: #222; }
+        .option-part-card .part-price-with-tax { color: #737373; }
+
+        .option-part-card .part-zoom {
             font-size: 10px;
-            color: #666 !important;
+            color: #222 !important;
             display: inline-block;
-            text-decoration: none;
+            text-decoration: underline;
         }
 
         .store-image-modal-description {
@@ -2188,24 +2390,36 @@
             border-radius: 6px;
         }
 
-        .option-more-link {
-            font-size: 13px;
+        .store-option-card-grid .new-text {
+            font-size: 16px;
+            line-height: 1.5;
+            letter-spacing: .05em;
+        }
+
+        .store-option-card-grid .itemz > p {
+            margin: 0;
+        }
+
+        .store-option-card-grid .option-card-title {
             font-weight: 700;
+        }
+
+        .store-option-card-grid .option-more-link {
+            font-weight: 400;
             color: #000;
             text-decoration: underline;
         }
 
-        .option-more-link:hover {
+        .store-option-card-grid .option-more-link:hover {
             color: #e67e22;
         }
 
         @media (max-width: 768px) {
-            .mt-10-part-4 {
-                flex: 0 0 50%;
-                max-width: 50%;
+            .option-parts-row {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
             }
 
-            .tab-link {
+            .store-option-card-grid .tab-link {
                 padding: 10px 8px;
                 font-size: 12px;
             }
@@ -2214,12 +2428,109 @@
                 flex: 1 1 100%;
             }
         }
+
+        #content_wrapper > .store-cart-shortcut {
+            position: fixed;
+            z-index: 999;
+            inset-inline-end: env(safe-area-inset-right, 0px);
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            box-sizing: border-box;
+            width: 40px;
+            min-height: 146px;
+            padding: 10px 4px;
+            background: #ffc107;
+            color: #fff;
+            font-size: 14px;
+            line-height: 1;
+            text-decoration: none;
+        }
+
+        #content_wrapper > .store-cart-shortcut:hover,
+        #content_wrapper > .store-cart-shortcut:focus-visible {
+            background: #d78c00;
+            color: #fff;
+            text-decoration: none;
+        }
+
+        #content_wrapper > .store-cart-shortcut:focus-visible {
+            outline: 2px solid #563700;
+            outline-offset: -4px;
+        }
+
+        #content_wrapper > .store-cart-shortcut .store-cart-shortcut-label {
+            color: #fff;
+            writing-mode: vertical-rl;
+            text-orientation: upright;
+            letter-spacing: 0.25em;
+        }
+
+        #content_wrapper:has(> .store-cart-shortcut) .store-rich-text > ul:only-child:has(> a:only-child[href="https://hotmobily.jp/order/cart.php"] > li) {
+            display: none;
+        }
+
+        [data-product-slug="acrylic/connectable-acrylic-keyholder"] {
+            --acrylic-copy-font: IwaUDGoDspPro-Th, sans-serif;
+            --acrylic-table-spacing: -0.816px;
+        }
+
+        [data-product-slug="acrylic/connectable-acrylic-keyholder"] .store-product-title {
+            padding: 0;
+            font-size: 22px;
+            font-weight: 500;
+            line-height: normal;
+            letter-spacing: var(--acrylic-table-spacing);
+        }
+
+        [data-product-slug="acrylic/connectable-acrylic-keyholder"] .store-rich-text:not(.store-rich-text-small),
+        [data-product-slug="acrylic/connectable-acrylic-keyholder"] .price-matrix-description {
+            font-family: var(--acrylic-copy-font);
+            font-size: 16px;
+            line-height: 1.5;
+            letter-spacing: 0.8px;
+        }
+
+        [data-product-slug="acrylic/connectable-acrylic-keyholder"] .price-matrix table {
+            font-family: var(--acrylic-copy-font);
+            font-size: 13.6px;
+            letter-spacing: var(--acrylic-table-spacing);
+        }
+
+        [data-product-slug="acrylic/connectable-acrylic-keyholder"] .price-matrix h4 {
+            font-size: 17.6px;
+            font-weight: 500;
+            letter-spacing: var(--acrylic-table-spacing);
+        }
+
+        @media (max-width: 767px) {
+            [data-product-slug="acrylic/connectable-acrylic-keyholder"] {
+                --acrylic-table-spacing: -0.78px;
+            }
+
+            [data-product-slug="acrylic/connectable-acrylic-keyholder"] .store-product-title {
+                line-height: 1.53;
+            }
+
+            [data-product-slug="acrylic/connectable-acrylic-keyholder"] .price-matrix table {
+                font-size: 12.8px;
+            }
+        }
     </style>
 @endsection
 
 
 @section('content')
     <div class="product-cms-page{{ $isProductDataPage ? ' product-data-cms-page' : '' }}" data-product-slug="{{ $product->slug }}">
+        @if ($importContentPreview ?? false)
+            <p role="status" style="background:#fff5d8;padding:12px;margin:0 0 16px">
+                Import preview. Return to the Products tab to create the draft.
+            </p>
+        @endif
 
         @php
             $layoutRows = is_array($layout['rows'] ?? null) ? $layout['rows'] : [];
@@ -2248,7 +2559,7 @@
 
         @if (!empty($orderSteps))
             @include('products.partials.admin-order-form', ['orderSteps' => $orderSteps, 'orderPricing' => $orderPricing ?? [], 'orderDependencies' => $orderDependencies ?? [], 'pdfSummaryCustomRows' => $pdfSummaryCustomRows ?? [], 'confirmSummaryCustomRows' => $confirmSummaryCustomRows ?? [], 'completeSummaryCustomRows' => $completeSummaryCustomRows ?? []])
-        @elseif ($product->slug === 'rubberstrap')
+        @elseif ($product->slug === 'rubberstrap' && empty($importContentPreview))
             @include('products.partials.order-form')
         @endif
 
@@ -2266,6 +2577,14 @@
 
     </div>
 
+    @if ($product instanceof \App\Models\Product && $product->order_flow === 'cart' && empty($visualEditorPreview) && empty($importContentPreview))
+        <a class="store-cart-shortcut" href="{{ route('cart.index') }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M6.29977 5H21L19 12H7.37671M20 16H8L6 3H3M9 20C9 20.5523 8.55228 21 8 21C7.44772 21 7 20.5523 7 20C7 19.4477 7.44772 19 8 19C8.55228 19 9 19.4477 9 20ZM20 20C20 20.5523 19.5523 21 19 21C18.4477 21 18 20.5523 18 20C18 19.4477 18.4477 19 19 19C19.5523 19 20 19.4477 20 20Z"/>
+            </svg>
+            <span class="store-cart-shortcut-label" lang="ja">カート情報</span>
+        </a>
+    @endif
 
     <div
         class="store-image-modal"
@@ -2332,9 +2651,10 @@
 @push('scripts')
     <script src="{{ asset('js/price-matrix.js') }}?v={{ filemtime(public_path('js/price-matrix.js')) }}"></script>
     <script src="{{ asset('js/attachment-gallery.js') }}?v={{ filemtime(public_path('js/attachment-gallery.js')) }}"></script>
+    <script src="{{ asset('js/multi-photo-carousel.js') }}?v={{ filemtime(public_path('js/multi-photo-carousel.js')) }}"></script>
     <script src="{{ asset('js/product-catalog.js') }}"></script>
     <script src="{{ asset('js/x-posts.js') }}"></script>
-    @if ($product->slug === 'rubberstrap' && empty($orderSteps))
+    @if ($product->slug === 'rubberstrap' && empty($orderSteps) && empty($importContentPreview))
         <script type="text/javascript" src="/js/_setToInput_2026.js?v=1.01"></script>
         <script type="text/javascript" src="/js/validation_new.js?v=1.11"></script>
         <script type="text/javascript" src="/products/js/calendar_n2.js?v=3.17"></script>
@@ -2482,6 +2802,25 @@
                                         '[data-gallery-thumb]'
                                     )
                                 );
+
+                            if (gallery.hasAttribute('data-gallery-full-width')) {
+                                const row = gallery.closest('.product-layout-row');
+                                const strip = gallery.querySelector('.store-gallery-thumbnails');
+                                if (row && strip && main && !gallery.closest('.store-accordion-content')) {
+                                    const mobile = window.matchMedia('(max-width: 768px)');
+                                    row.classList.add('product-layout-row--full-gallery-thumbnails');
+                                    const placeThumbnails = function () {
+                                        strip.classList.toggle('store-gallery-thumbnails--full-width', !mobile.matches);
+                                        if (mobile.matches) {
+                                            main.parentElement.after(strip);
+                                        } else {
+                                            row.append(strip);
+                                        }
+                                    };
+                                    mobile.addEventListener('change', placeThumbnails);
+                                    placeThumbnails();
+                                }
+                            }
 
 
                             let currentIndex = 0;
@@ -2817,7 +3156,7 @@
 
                 document.querySelectorAll('.option-parts-row .part-zoom').forEach(function (link) {
                     link.addEventListener('click', function (event) {
-                        const trigger = link.closest('.mt-10-part-4')?.querySelector('[data-store-image-modal-trigger]');
+                        const trigger = link.closest('.option-part-card')?.querySelector('[data-store-image-modal-trigger]');
                         if (trigger) {
                             event.preventDefault();
                             trigger.click();
@@ -2899,10 +3238,15 @@
                             getTokyoDateKey();
 
 
+                        const calculator = window.ShippingDateCalculator;
+                        const maxTableDays = Array.from(shippingTargets)
+                            .filter(element => element.hasAttribute('data-shipping-short-date'))
+                            .reduce((max, element) => Math.max(max, Number(element.dataset.shippingDateDays)), 0);
+                        const calendarDays = calculator.calendarDaysFor(maxTableDays);
                         const to =
                             addDays(
                                 today,
-                                550
+                                calendarDays
                             );
 
 
@@ -3008,6 +3352,12 @@
                                         );
 
 
+                                    if (element.hasAttribute('data-shipping-short-date')) {
+                                        const date = calculator.calculate(today, days, holidayMap, getTokyoHour() >= 12, calendarDays);
+                                        if (date) element.textContent = calculator.formatShort(date);
+                                        return;
+                                    }
+
                                     const date =
                                         calculateShippingDate(
 
@@ -3055,8 +3405,9 @@
                             .forEach(
                                 function(element) {
 
-                                    element.textContent =
-                                        '-';
+                                    if (!element.hasAttribute('data-shipping-short-date')) {
+                                        element.textContent = '-';
+                                    }
 
                                 }
                             );

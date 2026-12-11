@@ -53,15 +53,19 @@
     $subtotalAmount = (int) ($orderPayload['subtotal_amount'] ?? $totalAmount);
     $discountAmount = (int) ($orderPayload['discount_amount'] ?? 0);
     $shippingAmount = (int) ($orderPayload['shipping_amount'] ?? 0);
+    $hasSeparateTax = isset($orderPayload['tax_amount']);
 
     if ($priceRows->isEmpty()) {
         $priceRows = collect([
             ['label' => '商品代金', 'amount' => 0, 'kind' => 'product'],
-            ['label' => '小計(税込)', 'amount' => $subtotalAmount, 'kind' => 'subtotal'],
+            ['label' => $hasSeparateTax ? '小計(税抜)' : '小計(税込)', 'amount' => $subtotalAmount, 'kind' => 'subtotal'],
             ['label' => 'お値引き', 'amount' => $discountAmount, 'kind' => 'discount'],
-            ['label' => '送料計', 'amount' => $shippingAmount, 'kind' => 'charge'],
-            ['label' => '合計(税込)', 'amount' => $totalAmount, 'kind' => 'total'],
+            ['label' => $hasSeparateTax ? '送料(税抜)' : '送料計', 'amount' => $shippingAmount, 'kind' => 'shipping'],
         ]);
+        if ($hasSeparateTax) {
+            $priceRows->push(['label' => '消費税(10%)', 'amount' => (int) $orderPayload['tax_amount'], 'kind' => 'tax']);
+        }
+        $priceRows->push(['label' => '合計(税込)', 'amount' => $totalAmount, 'kind' => 'total']);
     }
 
     // The legacy template always shows shipping immediately before the total.
@@ -69,7 +73,7 @@
     $shippingInserted = false;
     foreach ($priceRows as $row) {
         $label = trim((string) ($row['label'] ?? ''));
-        $isShippingRow = $label === '送料計';
+        $isShippingRow = $label === '送料計' || ($hasSeparateTax && ($row['kind'] ?? '') === 'shipping');
         $isTotalRow = ($row['kind'] ?? '') === 'total' || $label === '合計(税込)';
 
         if ($isShippingRow) {

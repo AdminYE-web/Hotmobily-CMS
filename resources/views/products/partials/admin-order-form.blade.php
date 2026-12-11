@@ -1,5 +1,15 @@
 @php
-    $previousSelectedOptionIds = old('selected_option_ids');
+    $pricesExcludeTax = ($orderPricing['price_display_type'] ?? null) === 'without_tax';
+    $usesCart = $product->order_flow === 'cart';
+    $cartEditId = $usesCart && is_string(request()->query('cart_item')) && \Illuminate\Support\Str::isUuid(request()->query('cart_item'))
+        ? request()->query('cart_item') : null;
+    $cartEdit = $cartEditId ? session('configured_cart.items.'.$cartEditId) : null;
+    if (($cartEdit['product_id'] ?? null) !== $product->id) {
+        $cartEdit = null;
+        $cartEditId = null;
+    }
+    $cartItemId = $usesCart ? ($cartEditId ?? old('item_id', (string) \Illuminate\Support\Str::uuid())) : null;
+    $previousSelectedOptionIds = old('selected_option_ids', $cartEdit['selected_option_ids'] ?? null);
     $hasPreviousSelectedOptionIds = is_array($previousSelectedOptionIds);
     $previousSelectedOptionIds = collect($previousSelectedOptionIds ?? [])
         ->map(static fn ($id): int => (int) $id)
@@ -54,6 +64,7 @@
     #order-form.admin-configured-order-form .configured-summary-table { width: 100%; border-collapse: collapse; }
     #order-form.admin-configured-order-form .configured-summary-table td { padding: 5px 12px; border: 1px solid #ddd; }
     #order-form.admin-configured-order-form .configured-summary-table td:first-child { width: 112px; background: #f3f3f3; text-align: center; }
+    #order-form.admin-configured-order-form .configured-top-summary .configured-summary-table td { text-align: center; vertical-align: middle; }
     #order-form.admin-configured-order-form .configured-step-summary { margin: 0 0 20px; padding: 10px; border: 1px solid #d9d9d9; background: #fff; }
     #order-form.admin-configured-order-form .configured-step-summary .configured-summary-table { margin: 0; }
     #order-form.admin-configured-order-form .configured-top-summary:empty { display: none; }
@@ -67,6 +78,7 @@
     #order-form.admin-configured-order-form .configured-price-table td:first-child { background: #429cf1; color: #fff; font-weight: 500; }
     #order-form.admin-configured-order-form .configured-price-table td:last-child { text-align: right; white-space: nowrap; }
     #order-form.admin-configured-order-form .configured-summary-image { width: 135px; height: 135px; object-fit: contain; }
+    #order-form.admin-configured-order-form .configured-summary-image:not([src]) { visibility: hidden; }
     /* Match the original rubberstrap progress indicator. */
     #order-form.admin-configured-order-form .configured-step-list ul { display: flex; align-items: flex-start; justify-content: space-around; margin: auto !important; padding: 0; list-style: none; }
     #order-form.admin-configured-order-form .configured-step-list li { position: relative; display: inline-grid; width: 30%; color: #222; text-align: center; cursor: pointer; }
@@ -92,6 +104,7 @@
     #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action--small { flex: 15 1 0; }
     #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action--estimate { flex: 20 1 0; background: #6f7d89; color: #fff; }
     #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action--order { flex: 30 1 0; background: #cc3f44; color: #fff; }
+    #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action--add-to-cart { background: #00A301; }
     #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action--clear { border-color: #111; background: #fff; color: #111; }
     #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action--edit { border-color: #111; background: linear-gradient(to bottom, #f7f8fa, #e7e9ec); color: #111; }
     #order-form.admin-configured-order-form .configured-step-actions.is-final .configured-final-action:hover { opacity: .78; }
@@ -112,17 +125,22 @@
     #order-form.admin-configured-order-form .configured-customer-note { margin: 3px 0 0; color: #111; line-height: 1.35; }
     #order-form.admin-configured-order-form .configured-option-group { margin-bottom: 20px; }
     #order-form.admin-configured-order-form .is-configured-hidden { display: none !important; }
-    #order-form.admin-configured-order-form .is-configured-locked { opacity: .52; }
+    #order-form.admin-configured-order-form .is-configured-locked :is(.part-name, .configured-image-choice, .configured-button-choice) {
+        opacity: .52;
+        cursor: not-allowed;
+    }
     #order-form.admin-configured-order-form .configured-quantity-input .part-content { box-sizing: border-box; width: 100%; margin: 0; }
     #order-form.admin-configured-order-form .configured-quantity-input .part-name { gap: 16px; padding: 10px; cursor: default; }
     #order-form.admin-configured-order-form .configured-quantity-label { flex: 0 0 auto; line-height: 1.5; }
-    #order-form.admin-configured-order-form .configured-quantity-input input[type="number"] { box-sizing: border-box; flex: 1 1 0; width: 0; min-width: 0; height: 32px; margin: 0; padding: 3px 7px; border: 1px solid #555; border-radius: 2px; background: #fff; color: #281600; font: inherit; text-align: right; }
+    #order-form.admin-configured-order-form .configured-quantity-label br { display: none; }
+    #order-form.admin-configured-order-form .configured-quantity-input input[type="number"] { box-sizing: border-box; flex: 0 1 210px; width: 210px; max-width: 100%; min-width: 0; height: 32px; margin: 0; padding: 3px 7px; border: 1px solid #555; border-radius: 2px; background: #fff; color: #281600; font: inherit; text-align: right; }
     #order-form.admin-configured-order-form .configured-quantity-guidance { margin: 0 10px 6px; color: #f00; font-size: 13px; line-height: 1.5; }
     #order-form.admin-configured-order-form .configured-quantity-input input[type="number"]:read-only { background-color: #f3f4f6; color: #555; cursor: not-allowed; }
+    #order-form.admin-configured-order-form .configured-option-quantity input[type="number"] { flex-basis: 33%; width: 33%; min-width: 6rem; }
     #order-form.admin-configured-order-form .configured-quantity-error { display: block; margin: 5px 0 0 12px; color: #c00; }
     #order-form.admin-configured-order-form .configured-option-heading h3 { margin: 0; padding: 0; color: #281600; font-size: 16px; font-weight: 500; line-height: normal; }
     #order-form.admin-configured-order-form label.part-name { color: #281600; font-size: 16px; font-weight: 400; line-height: normal; }
-    #order-form.admin-configured-order-form .configured-help-button { display: block; min-width: 58px; padding: 3px 10px; border: 1px solid #c8c8c8; border-radius: 3px; background: #fff; color: #333; font-size: 13px; line-height: 1.35; cursor: pointer; }
+    #order-form.admin-configured-order-form .configured-help-button { display: block; min-width: 58px; margin: 5px 0 8px; padding: 3px 10px; border: 1px solid #c8c8c8; border-radius: 3px; background: #fff; color: #333; font-size: 13px; line-height: 1.35; cursor: pointer; }
     #order-form.admin-configured-order-form .configured-help-button:hover { border-color: #999; background: #f5f5f5; }
     #order-form.admin-configured-order-form .configured-option-help { margin: 0; color: #111; font-size: 14px; line-height: 1.8; white-space: normal; }
     #order-form.admin-configured-order-form .configured-option-help::after { display: block; clear: both; content: ''; }
@@ -134,17 +152,12 @@
     #order-form.admin-configured-order-form .configured-option-help h5,
     #order-form.admin-configured-order-form .configured-option-help h6 { margin: 0 0 10px; line-height: 1.35; }
     #order-form.admin-configured-order-form .configured-option-help p { margin: 0 0 8px; }
-    #order-form.admin-configured-order-form .configured-option-help figure.image { float: left; width: 125px; max-width: 100%; margin: 0 25px 8px 0; }
+    #order-form.admin-configured-order-form .configured-option-help figure.image { box-sizing: border-box; max-width: 100%; margin: 0 0 8px; }
     #order-form.admin-configured-order-form .configured-option-help figure.image img { display: block; max-width: 100%; height: auto; }
     #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-align-left,
-    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-wrap-text { float: left; width: 125px; margin: 0 25px 8px 0; }
+    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-wrap-text { float: left; margin: 0 25px 8px 0; }
     #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-align-right,
-    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-break-text { float: right; width: 125px; margin: 0 0 8px 25px; }
-    #order-form.admin-configured-order-form .configured-option-help figure.image:not(.image-style-align-right):not(.image-style-break-text) ~ *:not(figure):not(.horizontal-line):not(hr) { margin-left: 150px !important; }
-    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-align-left ~ *:not(figure):not(.horizontal-line):not(hr),
-    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-wrap-text ~ *:not(figure):not(.horizontal-line):not(hr) { margin-left: 150px !important; }
-    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-align-right ~ *:not(figure):not(.horizontal-line):not(hr),
-    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-break-text ~ *:not(figure):not(.horizontal-line):not(hr) { margin-right: 150px !important; }
+    #order-form.admin-configured-order-form .configured-option-help figure.image.image-style-break-text { float: right; margin: 0 0 8px 25px; }
     #order-form.admin-configured-order-form .configured-option-help figure.horizontal-line { clear: both; margin: 20px 0; }
     #order-form.admin-configured-order-form .configured-option-help figure.horizontal-line hr,
     #order-form.admin-configured-order-form .configured-option-help hr { clear: both; margin: 0; border: 0; border-top: 1px solid #d0d0d0; }
@@ -191,12 +204,58 @@
     #order-form.admin-configured-order-form .configured-image-grid--priced .configured-image-choice img { box-sizing: border-box; width: 95px; height: 95px; margin: 0 auto 8px; outline: .5px solid #f8f8f8; outline-offset: -1px; box-shadow: 0 1px 5px rgba(0, 0, 0, .14); }
     #order-form.admin-configured-order-form .configured-image-grid--priced .configured-image-choice input:checked + img { outline: 2px solid #1e90ff; outline-offset: -2px; box-shadow: none; }
     #order-form.admin-configured-order-form .configured-image-grid--priced .configured-option-price { display: block; width: 100%; margin: 0 auto; color: #111; font-size: 14px; line-height: 1.2; text-align: center; white-space: nowrap; }
+    #order-form.admin-configured-order-form .configured-image-grid-name { display: block; padding: 0 3px; color: #111; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
     /* Match the original scrollable paper-pattern picker. */
     #order-form.admin-configured-order-form .configured-paper-preview { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; max-height: 380px; overflow-y: auto; scroll-behavior: smooth; }
     #order-form.admin-configured-order-form .configured-paper-preview .configured-image-choice { padding: 0; }
     #order-form.admin-configured-order-form .configured-paper-preview .configured-image-choice img { width: 100%; height: auto; min-height: 0; object-fit: initial; }
     #order-form.admin-configured-order-form .configured-paper-preview .configured-image-choice input:checked + img { outline: 2px solid #1e90ff; outline-offset: -2px; }
     #order-form.admin-configured-order-form .configured-option-name { display: block; margin-top: 6px; }
+    #order-form.admin-configured-order-form .configured-color-card-grid {
+        grid-template-columns: repeat(var(--color-card-columns, 5), minmax(0, 1fr));
+        gap: 16px;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice {
+        box-sizing: border-box;
+        padding: clamp(4px, 1.25vw, 11px);
+        background: #e4eff1;
+        border: 1px solid transparent;
+        border-radius: 8px;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-color-card-sample,
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice img {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-color-card-sample {
+        display: grid;
+        place-items: center;
+        background: var(--sample-background, #fff);
+        color: var(--sample-text, #111);
+        font-size: clamp(12px, 2.3vw, 30px);
+        overflow-wrap: anywhere;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-option-name {
+        margin-top: 14px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice:has(input:checked) {
+        background: #f1b128;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice input:checked ~ .configured-option-name {
+        color: #fff;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice input:checked + img { outline: none; }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice:has(input:focus-visible) {
+        outline: 2px solid #1769aa;
+        outline-offset: 3px;
+    }
+    #order-form.admin-configured-order-form .configured-color-card-grid .configured-image-choice:has(input:disabled) {
+        opacity: .55;
+        cursor: not-allowed;
+    }
     #order-form.admin-configured-order-form .configured-option-detail { display: block; margin-top: 3px; color: #666; font-size: 11px; white-space: pre-line; }
     #order-form.admin-configured-order-form .configured-color { display: inline-block; width: 11px; height: 11px; margin-right: 4px; border: 1px solid rgba(0, 0, 0, .3); border-radius: 50%; vertical-align: -1px; }
     #order-form.admin-configured-order-form .configured-switch-row { padding: 0 !important; }
@@ -221,10 +280,6 @@
     #order-form.admin-configured-order-form .configured-help-modal.is-open { display: flex; }
     #order-form.admin-configured-order-form .configured-help-dialog { position: relative; width: min(900px, 100%); max-height: calc(100vh - 62px); overflow-y: auto; padding: 22px 40px 28px; border-radius: 5px; background: #fff; box-shadow: 0 4px 20px rgba(0, 0, 0, .35); }
     #order-form.admin-configured-order-form .configured-help-close { position: absolute; top: 7px; right: 12px; width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #f00; font-size: 30px; line-height: 30px; cursor: pointer; }
-    #order-form.admin-configured-order-form .configured-help-dialog .configured-option-help figure.image.image-style-align-left,
-    #order-form.admin-configured-order-form .configured-help-dialog .configured-option-help figure.image.image-style-wrap-text { width: 125px; }
-    #order-form.admin-configured-order-form .configured-help-dialog .configured-option-help figure.image.image-style-align-right,
-    #order-form.admin-configured-order-form .configured-help-dialog .configured-option-help figure.image.image-style-break-text { width: 125px; }
     #order-form.admin-configured-order-form .configured-product-notice-dialog { width: min(742px, 100%); padding: 14px 40px 20px; }
     #order-form.admin-configured-order-form .configured-product-notice-content { max-height: calc(100vh - 150px); overflow-y: auto; color: #111; font-size: 14px; line-height: 1.45; }
     #order-form.admin-configured-order-form .configured-product-notice-content p { margin: 0 0 8px; }
@@ -255,6 +310,10 @@
         #order-form.admin-configured-order-form .configured-step-list li::after { display: none; }
         #order-form.admin-configured-order-form .configured-step-label { min-height: 32px; font-size: 10px; }
         #order-form.admin-configured-order-form .configured-image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #order-form.admin-configured-order-form .configured-color-card-grid {
+            grid-template-columns: repeat(var(--color-card-mobile-columns, 3), minmax(0, 1fr));
+            gap: 8px;
+        }
         #order-form.admin-configured-order-form .configured-image-grid--priced .configured-image-choice { flex-basis: 33.333%; max-width: 33.333%; }
         #order-form.admin-configured-order-form .configured-paper-preview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         #order-form.admin-configured-order-form .configured-detailed-summary-columns { flex-direction: column; }
@@ -265,6 +324,13 @@
 <br>
 <div id="order-form" class="admin-configured-order-form">
     <h2 id="est-order">ご注文・見積書作成</h2>
+    @if ($usesCart && ($errors ?? null)?->any())
+        <ul class="red" role="alert">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    @endif
     <div style="overflow: unset!important;">
         <div class="fixed-contrainer">
             <h3 class="red">【{{ $product->name }}】</h3>
@@ -276,50 +342,13 @@
             $orderSummaryGroups = collect($orderSteps)
                 ->flatMap(fn (array $step) => $step['groups'])
                 ->values();
-            $buildSummaryFields = static function ($groups, string $showKey, string $sortKey, string $labelKey, ?string $sourceKey = null): \Illuminate\Support\Collection {
-                return $groups
-                    ->flatMap(static function (array $group) use ($showKey, $sortKey, $labelKey, $sourceKey): array {
-                        $optionFields = $group['display_type'] === 'switch'
-                            ? collect($group['options'] ?? [])
-                                ->filter(static fn (array $option): bool => !empty($option[$showKey]))
-                                ->sortBy($sortKey)
-                                ->map(static fn (array $option): array => [
-                                    'key' => 'option-'.$option['id'],
-                                    'group_id' => $group['id'],
-                                    'option_id' => $option['id'],
-                                    'sort_order' => (int) ($option[$sortKey] ?? 0),
-                                    'label' => ($option[$labelKey] ?? '') !== '' ? $option[$labelKey] : $option['name'],
-                                    'price_option_id' => $sourceKey !== null
-                                        ? (($option[$sourceKey] ?? null) !== null ? (int) $option[$sourceKey] : (int) $option['id'])
-                                        : null,
-                                ])
-                                ->values()
-                            : collect();
-
-                        if ($optionFields->isNotEmpty()) {
-                            return $optionFields->all();
-                        }
-
-                        if (!empty($group[$showKey])) {
-                            return [[
-                                'key' => 'group-'.$group['id'],
-                                'group_id' => $group['id'],
-                                'option_id' => null,
-                                'sort_order' => (int) ($group[$sortKey] ?? 0),
-                                'label' => ($group[$labelKey] ?? '') !== '' ? $group[$labelKey] : $group['name'],
-                                'price_option_id' => $sourceKey !== null && ($group[$sourceKey] ?? null) !== null
-                                    ? (int) $group[$sourceKey]
-                                    : null,
-                            ]];
-                        }
-
-                        return [];
-                    })
-                    ->sortBy('sort_order')
-                    ->values();
-            };
-            $previewSummaryFields = $buildSummaryFields($orderSummaryGroups, 'show_in_preview_summary', 'preview_summary_sort_order', 'preview_summary_label');
+            $buildSummaryFields = \App\Support\OrderSummaryFields::build(...);
+            $previewSummaryFields = $buildSummaryFields($orderSummaryGroups, 'show_in_preview_summary', 'preview_summary_sort_order', 'preview_summary_label')
+                ->concat($product->preview_summary_custom_rows ?? [])->sortBy('sort_order')->values();
             $summaryFields = $buildSummaryFields($orderSummaryGroups, 'show_in_order_summary', 'summary_sort_order', 'summary_label');
+            $summaryFields = collect(\App\Support\OrderSummaryFields::appendPreviewRows(
+                $summaryFields->all(), \App\Support\OrderSummaryFields::detailedPreviewRows($product->preview_summary_custom_rows ?? [])->all(), 'content'
+            ))->sortBy('sort_order')->values();
             $priceSummaryFields = $buildSummaryFields($orderSummaryGroups, 'show_in_price_summary', 'price_summary_sort_order', 'price_summary_label', 'price_summary_option_id');
             $pdfSummaryFields = $buildSummaryFields($orderSummaryGroups, 'show_in_pdf_summary', 'pdf_summary_sort_order', 'pdf_summary_label');
             $confirmSummaryFields = $buildSummaryFields($orderSummaryGroups, 'show_in_confirm_summary', 'confirm_summary_sort_order', 'confirm_summary_label');
@@ -454,9 +483,12 @@
                             <td data-configured-price-field="{{ $field['key'] }}" @if ($field['price_option_id'] !== null) data-configured-price-option="{{ $field['price_option_id'] }}" @else data-configured-price-group="{{ $field['group_id'] }}" @endif>0円</td>
                         </tr>
                     @endforeach
-                    <tr><td>小計(税込)</td><td data-configured-price-row="subtotal">0円</td></tr>
+                    <tr><td>{{ $pricesExcludeTax ? '小計(税抜)' : '小計(税込)' }}</td><td data-configured-price-row="subtotal">0円</td></tr>
                     <tr><td>お値引き</td><td data-configured-price-row="discount">0円</td></tr>
-                    <tr><td>送料(税込)</td><td data-configured-price-row="shipping">0円</td></tr>
+                    <tr><td>{{ $pricesExcludeTax ? '送料(税抜)' : '送料(税込)' }}</td><td data-configured-price-row="shipping">0円</td></tr>
+                    @if ($pricesExcludeTax)
+                        <tr><td>消費税(10%)</td><td data-configured-price-row="tax">0円</td></tr>
+                    @endif
                     <tr><td>合計(税込)</td><td data-configured-price-row="total">0円</td></tr>
                 </tbody></table>
             </div>
@@ -472,9 +504,12 @@
                             <td data-configured-price-field="{{ $field['key'] }}" @if ($field['price_option_id'] !== null) data-configured-price-option="{{ $field['price_option_id'] }}" @else data-configured-price-group="{{ $field['group_id'] }}" @endif>0円</td>
                         </tr>
                     @endforeach
-                    <tr><td>小計(税込)</td><td data-configured-price-row="subtotal">0円</td></tr>
+                    <tr><td>{{ $pricesExcludeTax ? '小計(税抜)' : '小計(税込)' }}</td><td data-configured-price-row="subtotal">0円</td></tr>
                     <tr><td>お値引き</td><td data-configured-price-row="discount">0円</td></tr>
-                    <tr><td>送料(税込)</td><td data-configured-price-row="shipping">0円</td></tr>
+                    <tr><td>{{ $pricesExcludeTax ? '送料(税抜)' : '送料(税込)' }}</td><td data-configured-price-row="shipping">0円</td></tr>
+                    @if ($pricesExcludeTax)
+                        <tr><td>消費税(10%)</td><td data-configured-price-row="tax">0円</td></tr>
+                    @endif
                     <tr><td>合計(税込)</td><td data-configured-price-row="total">0円</td></tr>
                 </tbody></table>
             </div>
@@ -485,17 +520,24 @@
                 <div class="step-box configured-top-summary">
                     <table class="configured-summary-table"><tbody>
                         @foreach ($previewSummaryFields as $field)
-                            <tr><td>{{ $field['label'] }}</td><td data-configured-preview-summary="{{ $field['key'] }}" data-configured-summary-group="{{ $field['group_id'] }}" data-configured-summary-option="{{ $field['option_id'] ?? '' }}">-</td></tr>
+                            <tr>
+                                <td>{{ $field['label'] }}</td>
+                                @if (array_key_exists('content', $field))
+                                    <td>{!! nl2br(e($field['content'])) !!}</td>
+                                @else
+                                    <td data-configured-preview-summary="{{ $field['key'] }}" data-configured-summary-group="{{ $field['group_id'] }}" data-configured-summary-option="{{ $field['option_id'] ?? '' }}">-</td>
+                                @endif
+                            </tr>
                         @endforeach
                     </tbody></table>
                 </div>
             @endif
             <div class="step-box line2" style="text-align: center;">
-                <img src="/products/acrylic/img/coming-soon.webp" width="135" height="135" class="configured-summary-image" data-configured-preview-image alt="">
+                <img width="135" height="135" class="configured-summary-image" data-configured-preview-image alt="">
                 <br><span data-configured-preview-name>-</span>
             </div>
             <div class="step-box line2" style="text-align: center;">
-                <img src="/products/acrylic/img/coming-soon.webp" width="135" height="135" class="configured-summary-image" data-configured-paper-preview-image alt="">
+                <img width="135" height="135" class="configured-summary-image" data-configured-paper-preview-image alt="">
                 <br>台紙:<span data-configured-paper-preview-name>なし</span>
             </div>
         </div>
@@ -516,14 +558,19 @@
                     @foreach ($step['groups'] as $group)
                         @php
                             $displayType = $group['display_type'];
-                            $isImageType = in_array($displayType, ['image_card', 'image_grid', 'paper_preview'], true);
+                            $isColorCardGrid = $displayType === 'color_card_grid';
+                            $showImageGridName = $displayType === 'image_grid' && !empty($group['image_grid_show_name']);
+                            $isImageType = in_array($displayType, ['image_card', 'image_grid', 'paper_preview'], true) || $isColorCardGrid;
+                            $colorCardColumns = max(1, min(8, (int) ($group['color_card_columns'] ?? 5)));
                             $isRadioList = in_array($displayType, ['radio_list', 'previous_order'], true);
                             $defaultOption = collect($group['options'])->firstWhere('is_default', true);
                             $defaultOptionId = $defaultOption['id'] ?? null;
                             $inputName = 'product_options['.$group['id'].']';
+                            $optionQuantitySettings = $group['option_quantity'] ?? [];
                             $hasDescriptionHelpLink = preg_match('/<a\b[^>]*\bhref\s*=\s*(["\'])#option-group-help\1/i', (string) ($group['description'] ?? '')) === 1;
                         @endphp
-                        <section class="configured-option-group" data-configured-group="{{ $group['id'] }}" data-configured-display-type="{{ $displayType }}">
+                        <section class="configured-option-group" data-configured-group="{{ $group['id'] }}" data-configured-display-type="{{ $displayType }}" data-configured-group-name="{{ $group['name'] }}"
+                            @if(strtolower((string) ($group['code'] ?? '')) === 'part') data-configured-part-group @endif>
                             @if ($displayType !== 'paper_preview')
                                 <div class="configured-option-heading">
                                     <h3>{{ $group['name'] }}@if ($group['is_required'])<span class="configured-required" hidden aria-live="polite">必須</span>@endif</h3>
@@ -542,10 +589,25 @@
                                     <div class="part-content">
                                         <label class="part-name" for="configured-quantity-{{ $group['id'] }}">
                                             <span class="configured-quantity-label">ご注文・御見積<br>数量</span>
-                                            <input id="configured-quantity-{{ $group['id'] }}" type="number" name="quantity" value="{{ old('quantity', '') }}" min="{{ $group['quantity_min'] ?? 1 }}" @if (isset($group['quantity_max'])) max="{{ $group['quantity_max'] }}" @endif data-quantity-min="{{ $group['quantity_min'] ?? '' }}" data-quantity-max="{{ $group['quantity_max'] ?? '' }}" aria-describedby="configured-quantity-guidance-{{ $group['id'] }}" step="1" inputmode="numeric" @if ($group['is_required']) required @endif>
+                                            <input id="configured-quantity-{{ $group['id'] }}" type="number" name="quantity" value="{{ old('quantity', $cartEdit['quantity'] ?? '') }}" min="{{ $group['quantity_min'] ?? 1 }}" @if (isset($group['quantity_max'])) max="{{ $group['quantity_max'] }}" @endif data-quantity-min="{{ $group['quantity_min'] ?? '' }}" data-quantity-max="{{ $group['quantity_max'] ?? '' }}" aria-describedby="configured-quantity-guidance-{{ $group['id'] }}" step="1" inputmode="numeric" @if ($group['is_required']) required @endif>
                                         </label>
-                                        <p id="configured-quantity-guidance-{{ $group['id'] }}" class="configured-quantity-guidance">ご注文は{{ number_format($group['quantity_min'] ?? 1) }}以上@if(isset($group['quantity_max'])){{ number_format($group['quantity_max']) }}以下@endifでお願いします。</p>
+                                        <p id="configured-quantity-guidance-{{ $group['id'] }}" class="configured-quantity-guidance" hidden>ご注文は{{ number_format($group['quantity_min'] ?? 1) }}以上@if(isset($group['quantity_max'])){{ number_format($group['quantity_max']) }}以下@endifでお願いします。</p>
                                         @error('quantity')<span class="configured-quantity-error">{{ $message }}</span>@enderror
+                                    </div>
+                                </div>
+                            @elseif ($displayType === 'option_quantity')
+                                <div class="part-container configured-quantity-input configured-option-quantity">
+                                    <div class="part-content">
+                                        <div class="part-name">
+                                            <input type="number" name="option_quantities[{{ $group['id'] }}]"
+                                                value="{{ old('option_quantities.'.$group['id'], $cartEdit['option_quantities'][$group['id']] ?? $optionQuantitySettings['default']) }}"
+                                                min="{{ $group['quantity_min'] }}" max="{{ $group['quantity_max'] }}"
+                                                step="1" inputmode="numeric" aria-label="{{ $group['name'] }}"
+                                                data-option-quantity="{{ $group['id'] }}" data-linked-group="{{ $optionQuantitySettings['group_id'] }}"
+                                                data-zero-option="{{ $optionQuantitySettings['none_option_id'] ?? '' }}"
+                                                data-default-quantity="{{ $optionQuantitySettings['default'] }}" data-min-quantity="{{ $group['quantity_min'] }}">
+                                        </div>
+                                        @error('option_quantities.'.$group['id'])<span class="configured-quantity-error">{{ $message }}</span>@enderror
                                     </div>
                                 </div>
                             @elseif ($displayType === 'switch')
@@ -566,11 +628,13 @@
                                                 @if ($option['detail'] !== null && $option['detail'] !== '')<span class="configured-option-detail">{{ $option['detail'] }}</span>@endif
                                             </div>
                                             @if (!empty($option['is_disabled']) && trim((string) ($option['disable_text'] ?? '')) !== '')<div class="configured-option-disable-text" data-configured-disable-text hidden><span class="configured-option-disable-indicator" aria-hidden="true"></span><div class="configured-option-disable-content">{!! app(\App\Support\RichTextSanitizer::class)->sanitize($option['disable_text']) !!}</div></div>@endif
+                                            @if (isset($option['remark_text']) && trim((string) $option['remark_text']) !== '')<div class="configured-option-remark">{!! nl2br(e($option['remark_text'])) !!}</div>@endif
                                         </div>
                                     @endforeach
                                 </div>
                             @elseif ($isImageType)
-                                <div class="configured-image-grid {{ $displayType === 'image_grid' ? 'configured-image-grid--priced' : '' }} {{ $displayType === 'paper_preview' ? 'configured-paper-preview' : '' }}">
+                                <div class="configured-image-grid {{ $displayType === 'image_grid' ? 'configured-image-grid--priced' : '' }} {{ $displayType === 'paper_preview' ? 'configured-paper-preview' : '' }} {{ $isColorCardGrid ? 'configured-color-card-grid' : '' }}"
+                                    @if($isColorCardGrid) style="--color-card-columns: {{ $colorCardColumns }}; --color-card-mobile-columns: {{ min($colorCardColumns, 3) }};" @endif>
                                     @foreach ($group['options'] as $optionIndex => $option)
                                         @php
                                             $inputId = 'configured-option-'.$group['id'].'-'.$option['id'];
@@ -581,8 +645,24 @@
                                         @endphp
                                         <div class="configured-option-shell" data-configured-option="{{ $option['id'] }}" data-quantity-rule="{{ $option['quantity_rule'] ?? 'no_limit' }}" data-min-qty="{{ $option['min_qty'] ?? '' }}" data-max-qty="{{ $option['max_qty'] ?? '' }}" data-exact-qty="{{ $option['exact_qty'] ?? '' }}">
                                             <label class="configured-image-choice" for="{{ $inputId }}">
+                                                @if ($showImageGridName && $image !== null)
+                                                    <span class="configured-image-grid-name">{{ $option['name'] }}</span>
+                                                @endif
                                                 <input id="{{ $inputId }}" type="radio" name="{{ $inputName }}" value="{{ $option['id'] }}" @checked($isChecked) @if ($group['is_required'] && $optionIndex === 0) required @endif data-option-id="{{ $option['id'] }}" data-option-name="{{ $option['name'] }}" data-option-image="{{ $image ?? '' }}" data-option-disabled="{{ !empty($option['is_disabled']) ? '1' : '0' }}">
-                                                @if ($image !== null)<img src="{{ asset('product-options/'.rawurlencode($image)) }}" alt="{{ $option['name'] }}" loading="lazy">@endif
+                                                @if ($image !== null)
+                                                    <img src="{{ asset('product-options/'.rawurlencode($image)) }}" alt="{{ $isColorCardGrid || $showImageGridName ? '' : $option['name'] }}" loading="lazy">
+                                                @elseif ($isColorCardGrid)
+                                                    @php
+                                                        $hex = (string) ($option['color_code'] ?? '');
+                                                        $hex = preg_match('/^#[a-f0-9]{3}([a-f0-9]{3})?$/i', $hex) ? substr($hex, 1) : 'ffffff';
+                                                        if (strlen($hex) === 3) {
+                                                            $hex = implode('', array_map(fn ($digit) => str_repeat($digit, 2), str_split($hex)));
+                                                        }
+                                                        [$red, $green, $blue] = array_map(hexdec(...), str_split($hex, 2));
+                                                        $sampleText = (299 * $red + 587 * $green + 114 * $blue) >= 150000 ? '#111' : '#fff';
+                                                    @endphp
+                                                    <span class="configured-color-card-sample" aria-hidden="true" style="--sample-background: #{{ $hex }}; --sample-text: {{ $sampleText }};">{{ $option['name'] }}</span>
+                                                @endif
                                                 @if ($displayType === 'image_grid' && $image !== null)
                                                     <span class="configured-option-price" data-configured-option-price="{{ $option['id'] }}">+0円</span>
                                                 @elseif ($displayType !== 'paper_preview' || $image === null)
@@ -591,6 +671,7 @@
                                                 @if ($displayType !== 'paper_preview' && $option['detail'] !== null && $option['detail'] !== '')<span class="configured-option-detail">{{ $option['detail'] }}</span>@endif
                                             </label>
                                             @if (!empty($option['is_disabled']) && trim((string) ($option['disable_text'] ?? '')) !== '')<div class="configured-option-disable-text" data-configured-disable-text hidden><span class="configured-option-disable-indicator" aria-hidden="true"></span><div class="configured-option-disable-content">{!! app(\App\Support\RichTextSanitizer::class)->sanitize($option['disable_text']) !!}</div></div>@endif
+                                            @if (isset($option['remark_text']) && trim((string) $option['remark_text']) !== '')<div class="configured-option-remark">{!! nl2br(e($option['remark_text'])) !!}</div>@endif
                                         </div>
                                     @endforeach
                                 </div>
@@ -609,6 +690,7 @@
                                                 <span>@if ($option['color_code'])<i class="configured-color" style="background-color: {{ $option['color_code'] }}"></i>@endif{{ $option['name'] }}</span>
                                             </label>
                                             @if (!empty($option['is_disabled']) && trim((string) ($option['disable_text'] ?? '')) !== '')<div class="configured-option-disable-text" data-configured-disable-text hidden><span class="configured-option-disable-indicator" aria-hidden="true"></span><div class="configured-option-disable-content">{!! app(\App\Support\RichTextSanitizer::class)->sanitize($option['disable_text']) !!}</div></div>@endif
+                                            @if (isset($option['remark_text']) && trim((string) $option['remark_text']) !== '')<div class="configured-option-remark">{!! nl2br(e($option['remark_text'])) !!}</div>@endif
                                         </div>
                                     @endforeach
                                 </div>
@@ -632,6 +714,7 @@
                                                 @if ($option['detail'] !== null && $option['detail'] !== '')<span class="configured-option-detail">{{ $option['detail'] }}</span>@endif
                                             </div>
                                             @if (!empty($option['is_disabled']) && trim((string) ($option['disable_text'] ?? '')) !== '')<div class="configured-option-disable-text" data-configured-disable-text hidden><span class="configured-option-disable-indicator" aria-hidden="true"></span><div class="configured-option-disable-content">{!! app(\App\Support\RichTextSanitizer::class)->sanitize($option['disable_text']) !!}</div></div>@endif
+                                            @if (isset($option['remark_text']) && trim((string) $option['remark_text']) !== '')<div class="configured-option-remark">{!! nl2br(e($option['remark_text'])) !!}</div>@endif
                                         </div>
                                     @endforeach
                                 </div>
@@ -640,7 +723,7 @@
                                 <div class="configured-previous-order" data-configured-previous-order hidden>
                                     <p class="configured-previous-order-label">前回ご注文の管理番号等がもしおわかりでしたら、ご入力ください。</p>
                                     <div class="configured-previous-order-field">
-                                        <input type="text" name="product_options[{{ $group['id'] }}][previous_order_number]" maxlength="255" autocomplete="off">
+                                        <input type="text" name="product_options[{{ $group['id'] }}][previous_order_number]" value="{{ old('previous_order_number', $cartEdit['previous_order_number'] ?? '') }}" maxlength="255" autocomplete="off">
                                     </div>
                                 </div>
                             @endif
@@ -670,7 +753,11 @@
                                             @foreach ($summaryFields as $field)
                                                 <tr>
                                                     <td>{{ $field['label'] }}</td>
-                                                    <td data-configured-detail-summary="{{ $field['key'] }}" data-configured-summary-group="{{ $field['group_id'] }}" data-configured-summary-option="{{ $field['option_id'] ?? '' }}">-</td>
+                                                    @if (array_key_exists('content', $field))
+                                                        <td>{!! nl2br(e($field['content'])) !!}</td>
+                                                    @else
+                                                        <td data-configured-detail-summary="{{ $field['key'] }}" data-configured-summary-group="{{ $field['group_id'] }}" data-configured-summary-option="{{ $field['option_id'] ?? '' }}">-</td>
+                                                    @endif
                                                 </tr>
                                             @endforeach
                                         </tbody></table>
@@ -684,9 +771,12 @@
                                             @foreach ($priceSummaryFields as $field)
                                                 <tr><td>{{ $field['label'] }}</td><td data-configured-price-field="{{ $field['key'] }}" @if ($field['price_option_id'] !== null) data-configured-price-option="{{ $field['price_option_id'] }}" @else data-configured-price-group="{{ $field['group_id'] }}" @endif>0円</td></tr>
                                             @endforeach
-                    <tr><td>小計(税込)</td><td data-configured-price-row="subtotal">0円</td></tr>
-                    <tr><td>お値引き</td><td data-configured-price-row="discount">0円</td></tr>
-                    <tr><td>送料(税込)</td><td data-configured-price-row="shipping">0円</td></tr>
+                                            <tr><td>{{ $pricesExcludeTax ? '小計(税抜)' : '小計(税込)' }}</td><td data-configured-price-row="subtotal">0円</td></tr>
+                                            <tr><td>お値引き</td><td data-configured-price-row="discount">0円</td></tr>
+                                            <tr><td>{{ $pricesExcludeTax ? '送料(税抜)' : '送料(税込)' }}</td><td data-configured-price-row="shipping">0円</td></tr>
+                                            @if ($pricesExcludeTax)
+                                                <tr><td>消費税(10%)</td><td data-configured-price-row="tax">0円</td></tr>
+                                            @endif
                                             <tr><td>合計(税込)</td><td data-configured-price-row="total">0円</td></tr>
                                         </tbody></table>
                                     </div>
@@ -703,7 +793,7 @@
                 <button type="button" class="btn configured-final-action configured-final-action--small configured-final-action--edit" data-configured-final-action data-configured-jump-step="0" hidden>製作条件修正</button>
                 <button type="button" class="btn configured-final-action configured-final-action--small configured-final-action--edit" data-configured-final-action data-configured-jump-step="1" hidden>ｱﾀｯﾁﾒﾝﾄ修正</button>
                 <button type="button" class="btn configured-final-action configured-final-action--estimate" data-configured-final-action data-configured-show-estimate hidden>見積書</button>
-                <button type="button" class="btn configured-final-action configured-final-action--order" data-configured-final-action data-configured-order-info hidden>ご注文情報入力へ</button>
+                <button type="button" class="btn configured-final-action configured-final-action--order{{ $usesCart && !$cartEdit ? ' configured-final-action--add-to-cart' : '' }}" data-configured-final-action data-configured-order-info hidden>{{ $cartEdit ? 'カートの商品を更新' : ($usesCart ? 'カートに入れる' : 'ご注文情報入力へ') }}</button>
             </div>
         </form>
         @if ($hasProductNotice)
@@ -781,16 +871,50 @@
             const finalActionButtons = Array.from(orderForm.querySelectorAll('[data-configured-final-action]'));
             const dependencies = @json($orderDependencies ?? []);
             const pricing = @json($orderPricing ?? ['product_rules' => [], 'option_rules' => []]);
-            const productPriceField = pricing.price_display_type === 'without_tax' ? 'unit_price' : 'unit_price_with_tax';
-            const optionPriceField = pricing.price_display_type === 'without_tax' ? 'additional_price' : 'additional_price_with_tax';
-            // Summary rows are tax-inclusive even when option labels use pre-tax prices.
-            const summaryTaxMultiplier = pricing.price_display_type === 'without_tax' ? 1.1 : 1;
+            const pricesExcludeTax = pricing.price_display_type === 'without_tax';
+            const productPriceField = pricesExcludeTax ? 'unit_price' : 'unit_price_with_tax';
+            const optionPriceField = pricesExcludeTax ? 'additional_price' : 'additional_price_with_tax';
+            let priceTotals = {};
+            let priceBreakdown = { productTotal: 0, chargesByPriceType: new Map() };
+            const addPriceTotals = function (addField) {
+                Object.entries(priceTotals).forEach(function ([key, amount]) {
+                    addField(key + '_amount', amount);
+                });
+            };
             const estimatePdfUrl = @json(route('products.estimate.pdf', ['productPath' => $product->slug]));
-            const customerDetailsStoreUrl = @json(route('products.customer.store', ['productPath' => $product->slug]));
+            const pdfPriceFields = {{ \Illuminate\Support\Js::from($product->pdf_price_summary_fields) }};
+            const customerDetailsStoreUrl = @json(route($usesCart ? 'cart.add' : 'products.customer.store', ['productPath' => $product->slug]));
+            const cartItemId = @json($cartItemId);
+            const cartEditing = @json($cartEditId !== null);
             const estimateCsrfToken = @json(csrf_token());
             const customerDetails = orderForm.querySelector('[data-configured-customer-details]');
             const orderInfoButton = orderForm.querySelector('[data-configured-order-info]');
             const quantityInput = orderForm.querySelector('input[name="quantity"]');
+            const optionQuantityInputs = Array.from(orderForm.querySelectorAll('[data-option-quantity]'));
+            const optionCounts = new Map();
+            const previewOptionQuantityLabel = @json($product->slug === 'acrylic/tsumehodai' ? '詰め放題1枚あたり' : '1枚あたり');
+            const optionQuantitySummary = function (input) {
+                const count = Number(input?.value) || 0;
+                return '1枚あたり' + count + '個（合計' + (count * getOrderQuantity()) + '個）';
+            };
+            const syncOptionQuantities = function () {
+                optionCounts.clear();
+                optionQuantityInputs.forEach(function (input) {
+                    const sourceGroup = orderForm.querySelector('[data-configured-group="' + input.dataset.linkedGroup + '"]');
+                    const selected = sourceGroup?.querySelector('input:checked:not(:disabled)[data-option-id]');
+                    const active = Boolean(selected && selected.dataset.optionId !== input.dataset.zeroOption);
+                    if (!active) input.value = '0';
+                    else if (input.readOnly) input.value = input.dataset.defaultQuantity;
+                    input.readOnly = !active;
+                    input.required = active;
+                    input.min = active ? input.dataset.minQuantity : '0';
+                    if (selected) optionCounts.set(Number(selected.dataset.optionId), active ? (Number(input.value) || 0) * getOrderQuantity() : 0);
+                });
+            };
+            const addOptionQuantities = function (addField) {
+                optionQuantityInputs.forEach(input => addField(input.name, input.value));
+            };
+            let quantityValidationAttempted = false;
             const noticeModal = orderForm.querySelector('[data-configured-notice-modal]');
             const hideCustomerDetails = function () {
                 if (customerDetails) customerDetails.hidden = true;
@@ -871,7 +995,11 @@
                 if (shouldScroll) orderForm.querySelector('.configured-step-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             };
             const updateSummary = function () {
+                syncOptionQuantities();
                 const summaryValueForGroup = function (group) {
+                    if (group.dataset.configuredDisplayType === 'option_quantity') {
+                        return optionQuantitySummary(group.querySelector('[data-option-quantity]'));
+                    }
                     if (group.dataset.configuredDisplayType === 'quantity_input') {
                         return group.querySelector('input[type="number"]:not(:disabled)')?.value || '-';
                     }
@@ -891,6 +1019,16 @@
                 orderForm.querySelectorAll('[data-configured-preview-summary], [data-configured-detail-summary], [data-configured-pdf-summary], [data-configured-confirm-summary], [data-configured-complete-summary]').forEach(function (cell) {
                     const group = orderForm.querySelector('[data-configured-group="' + cell.dataset.configuredSummaryGroup + '"]');
                     if (!group) return;
+
+                    if (group.dataset.configuredDisplayType === 'option_quantity' && cell.hasAttribute('data-configured-preview-summary')) {
+                        const count = Number(group.querySelector('[data-option-quantity]')?.value) || 0;
+                        cell.replaceChildren(
+                            previewOptionQuantityLabel + count + '個',
+                            document.createElement('br'),
+                            '（合計数量：' + (count * getOrderQuantity()) + '）'
+                        );
+                        return;
+                    }
 
                     const optionId = Number(cell.dataset.configuredSummaryOption || 0);
                     if (optionId > 0) {
@@ -922,6 +1060,10 @@
                         setSummaryValue(group.querySelector('input[type="number"]')?.value || '-');
                         return;
                     }
+                    if (group.dataset.configuredDisplayType === 'option_quantity') {
+                        setSummaryValue(optionQuantitySummary(group.querySelector('[data-option-quantity]')));
+                        return;
+                    }
                     if (group.dataset.configuredDisplayType === 'switch') {
                         if (summary) summary.textContent = group.querySelector('input[type="checkbox"]')?.checked ? 'あり' : 'なし';
                         return;
@@ -946,22 +1088,20 @@
                         return input.dataset.optionImage && !input.disabled;
                     });
                 };
-                const previewOption = selectedOptionForDisplayType('image_grid') || Array.from(orderForm.querySelectorAll('input:checked[data-option-name]')).find(function (input) {
-                    return input.dataset.optionImage && !input.disabled && input.closest('[data-configured-group]')?.dataset.configuredDisplayType !== 'paper_preview';
-                });
+                const previewOption = orderForm.querySelector('[data-configured-part-group] input:checked:not(:disabled)[data-option-name]');
                 const paperPreviewOption = selectedOptionForDisplayType('paper_preview');
                 const previewName = orderForm.querySelector('[data-configured-preview-name]');
                 const previewImage = orderForm.querySelector('[data-configured-preview-image]');
                 const paperPreviewName = orderForm.querySelector('[data-configured-paper-preview-name]');
                 const paperPreviewImage = orderForm.querySelector('[data-configured-paper-preview-image]');
                 if (previewName) previewName.textContent = previewOption?.dataset.optionName || '-';
-                if (previewImage) previewImage.src = previewOption?.dataset.optionImage
-                    ? '/product-options/' + encodeURIComponent(previewOption.dataset.optionImage)
-                    : '/products/acrylic/img/coming-soon.webp';
                 if (paperPreviewName) paperPreviewName.textContent = paperPreviewOption?.dataset.optionName || 'なし';
-                if (paperPreviewImage) paperPreviewImage.src = paperPreviewOption?.dataset.optionImage
-                    ? '/product-options/' + encodeURIComponent(paperPreviewOption.dataset.optionImage)
-                    : '/products/acrylic/img/coming-soon.webp';
+                for (const [image, option] of [[previewImage, previewOption], [paperPreviewImage, paperPreviewOption]]) {
+                    if (!image) continue;
+                    const filename = option?.dataset.optionImage;
+                    if (filename) image.src = '/product-options/' + encodeURIComponent(filename);
+                    else image.removeAttribute('src');
+                }
             };
             const formatPrice = function (amount) {
                 return Math.round(Number(amount) || 0).toLocaleString('ja-JP') + '円';
@@ -1075,6 +1215,7 @@
                         : (min === max
                             ? 'ご注文は' + formatQuantity(min) + 'でお願いします。'
                             : 'ご注文は' + formatQuantity(min) + '以上' + (max === null ? '' : formatQuantity(max) + '以下') + 'でお願いします。');
+                    guidance.hidden = !quantityValidationAttempted || quantityInput.validity.valid;
                 }
 
                 return { min: min, max: max, hasRule: hasRule, conflict: conflict };
@@ -1105,17 +1246,20 @@
 
                 addField('_token', estimateCsrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '');
                 addField('quantity', getOrderQuantity());
+                addOptionQuantities(addField);
                 selectedOptionIds().forEach(function (id) {
                     addField('selected_option_ids[]', id);
                 });
-                const totalText = orderForm.querySelector('[data-configured-price-row="total"]')?.textContent
-                    || orderForm.querySelector('.prd_total')?.textContent;
-                const subtotalText = orderForm.querySelector('[data-configured-price-row="subtotal"]')?.textContent || totalText;
-                const discountText = orderForm.querySelector('[data-configured-price-row="discount"]')?.textContent;
-                addField('total_amount', amountFromText(totalText));
-                addField('subtotal_amount', amountFromText(subtotalText));
-                addField('shipping_amount', amountFromText(orderForm.querySelector('[data-configured-price-row="shipping"]')?.textContent));
-                addField('discount_amount', amountFromText(discountText));
+                if (cartItemId) {
+                    addField('item_id', cartItemId);
+                    addField('editing', cartEditing ? '1' : '0');
+                    const previousOrder = orderForm.querySelector('input:not(:disabled)[name$="[previous_order_number]"]');
+                    if (previousOrder) addField('previous_order_number', previousOrder.value);
+                    document.body.appendChild(transferForm);
+                    transferForm.submit();
+                    return;
+                }
+                addPriceTotals(addField);
 
                 const orderValues = [];
                 orderForm.querySelectorAll('#configured-order-form input, #configured-order-form select, #configured-order-form textarea').forEach(function (control) {
@@ -1200,43 +1344,61 @@
                 document.body.appendChild(transferForm);
                 transferForm.submit();
             };
-            const matchingTier = function (tiers, quantity) {
+            const matchingTier = function (tiers, quantity, allowDisplayFallback = true) {
                 const usableTiers = (Array.isArray(tiers) ? tiers : [])
                     .filter(function (tier) { return Number(tier.quantity) > 0; });
                 if (!usableTiers.length) return null;
 
-                const eligibleTiers = usableTiers.filter(function (tier) {
-                    return Number(tier.quantity) <= quantity;
-                });
+                const fixedTiers = usableTiers.filter(tier => tier.max_quantity != null);
+                const fixedTier = fixedTiers
+                    .filter(tier => Number(tier.quantity) <= quantity && quantity <= Number(tier.max_quantity))
+                    .sort((left, right) => right.quantity - left.quantity)[0];
+                if (fixedTier) return fixedTier;
+
+                const unitTiers = usableTiers.filter(tier => tier.max_quantity == null);
+                const eligibleTiers = unitTiers.filter(tier => Number(tier.quantity) <= quantity);
                 if (eligibleTiers.length) {
                     return eligibleTiers.reduce(function (selected, tier) {
                         return Number(tier.quantity) > Number(selected.quantity) ? tier : selected;
                     });
                 }
 
-                return usableTiers.find(function (tier) { return tier.is_display; }) || usableTiers[0];
+                return !allowDisplayFallback || fixedTiers.length ? null : (unitTiers.find(tier => tier.is_display) || unitTiers[0]);
             };
             const ruleMatches = function (rule, selectedIds) {
                 return (Array.isArray(rule.conditions) ? rule.conditions : []).every(function (optionId) {
                     return selectedIds.has(Number(optionId));
                 });
             };
+            const findProductTier = function (quantity, selectedIds) {
+                const productRules = Array.isArray(pricing.product_rules) ? pricing.product_rules : [];
+                const matchingRules = productRules.filter(rule => ruleMatches(rule, selectedIds));
+                const defaultRule = matchingRules.find(rule => rule.conditions.length === 0);
+                const hasDefaultTier = Boolean(matchingTier(defaultRule?.tiers, quantity, false));
+                const match = matchingRules
+                    .sort((left, right) => right.conditions.length - left.conditions.length)
+                    .map(rule => ({rule, tier: matchingTier(rule.tiers, quantity, !hasDefaultTier)}))
+                    .find(price => price.tier);
+                return {
+                    tier: match?.tier,
+                    rule: match?.rule,
+                    missing: !match && matchingRules.some(rule => rule.tiers.some(tier => tier.max_quantity != null)),
+                };
+            };
             const updatePricing = function () {
                 const quantity = getOrderQuantity();
                 const selectedIds = selectedOptionIds();
-                const productRules = Array.isArray(pricing.product_rules) ? pricing.product_rules : [];
                 const optionRules = Array.isArray(pricing.option_rules) ? pricing.option_rules : [];
-                const matchingProductRule = productRules
-                    .filter(function (rule) { return ruleMatches(rule, selectedIds) && matchingTier(rule.tiers, quantity); })
-                    .sort(function (left, right) {
-                        return (right.conditions?.length || 0) - (left.conditions?.length || 0);
-                    })[0];
-                const productTier = matchingProductRule ? matchingTier(matchingProductRule.tiers, quantity) : null;
-                const productTotal = productTier
-                    ? Math.round((Number(productTier[productPriceField]) || 0) * quantity * summaryTaxMultiplier)
-                    : 0;
+                const {tier: productTier, rule: productRule} = findProductTier(quantity, selectedIds);
+                const isFixedTotal = productTier?.max_quantity != null;
+                const unitPrice = Number(productTier?.[productPriceField]) || 0;
+                const surchargeField = pricesExcludeTax ? 'unit_surcharge' : 'unit_surcharge_with_tax';
+                const unitSurcharge = Number(productRule?.[surchargeField]) || 0;
+                const productAmount = (isFixedTotal ? unitPrice : unitPrice * quantity) + unitSurcharge * quantity;
+                const productTotal = Math.round(productAmount);
                 const chargesByGroup = new Map();
                 const chargesByOption = new Map();
+                const chargesByPriceType = new Map();
                 const optionDisplayPrices = new Map();
 
                 optionRules.forEach(function (rule) {
@@ -1266,10 +1428,18 @@
                     // Only selected options contribute to the order total.
                     if (!selectedIds.has(targetOptionId) || !ruleMatches(rule, selectedIds)) return;
 
-                    const charge = Math.round(
-                        (rule.price_type === 'per_piece' ? tierPrice * quantity : tierPrice) * summaryTaxMultiplier
-                    );
+                    const perPiece = rule.price_type === 'per_piece';
+                    const count = optionCounts.get(targetOptionId) ?? quantity;
+                    const charge = count === 0 ? 0 : Math.round(perPiece ? tierPrice * count : tierPrice);
                     chargesByOption.set(targetOptionId, (chargesByOption.get(targetOptionId) || 0) + charge);
+
+                    const priceType = perPiece ? 'per_piece' : 'per_order';
+                    const optionCharges = chargesByPriceType.get(targetOptionId) ?? new Map();
+                    const line = optionCharges.get(priceType) ?? { amount: 0, unitPrice: 0 };
+                    line.amount += charge;
+                    line.unitPrice += count === 0 ? 0 : (perPiece ? tierPrice : charge);
+                    optionCharges.set(priceType, line);
+                    chargesByPriceType.set(targetOptionId, optionCharges);
 
                     const groupId = Number(rule.target_group_id);
                     if (groupId > 0) chargesByGroup.set(groupId, (chargesByGroup.get(groupId) || 0) + charge);
@@ -1281,9 +1451,16 @@
                 const subtotal = productTotal + optionChargeTotal;
                 const discount = 0;
                 const freeMinimum = pricing.shipping_free_minimum;
-                const shipping = freeMinimum !== null && freeMinimum !== undefined && productTotal >= Number(freeMinimum)
-                    ? 0 : Math.round((Number(pricing.shipping_fee ?? 800) || 0) * 1.1);
-                const total = subtotal - discount + shipping;
+                const productAmountWithTax = pricesExcludeTax ? Math.round(productAmount * 1.1) : productTotal;
+                const shippingFee = freeMinimum != null && productAmountWithTax >= Number(freeMinimum)
+                    ? 0 : (Number(pricing.shipping_fee ?? 800) || 0);
+                const shipping = pricesExcludeTax ? shippingFee : Math.round(shippingFee * 1.1);
+                const amountBeforeTax = subtotal - discount + shipping;
+                const tax = pricesExcludeTax ? Math.floor(amountBeforeTax / 10) : 0;
+                const total = amountBeforeTax + tax;
+                priceTotals = { subtotal, discount, shipping, total };
+                if (pricesExcludeTax) priceTotals.tax = tax;
+                priceBreakdown = { productTotal, isFixedTotal, chargesByPriceType };
 
                 orderForm.querySelectorAll('[data-configured-price-row="shipping"]').forEach(function (cell) {
                     cell.textContent = formatPrice(shipping);
@@ -1304,6 +1481,9 @@
                 orderForm.querySelectorAll('[data-configured-price-row="discount"]').forEach(function (cell) {
                     cell.textContent = formatPrice(discount);
                 });
+                orderForm.querySelectorAll('[data-configured-price-row="tax"]').forEach(function (cell) {
+                    cell.textContent = formatPrice(tax);
+                });
                 orderForm.querySelectorAll('[data-configured-price-row="total"]').forEach(function (cell) {
                     cell.textContent = formatPrice(total);
                 });
@@ -1314,8 +1494,11 @@
                     element.textContent = '+' + formatPrice(optionDisplayPrices.get(Number(element.dataset.configuredOptionPrice)) || 0);
                 });
             };
-            const applyDependencies = function () {
+            const updateDependencyStates = function () {
                 const targetStates = new Map();
+                const checkedOptions = new Set(Array.from(orderForm.querySelectorAll('input:checked[data-option-id]'), function (input) {
+                    return Number(input.dataset.optionId);
+                }));
 
                 dependencies.forEach(function (dependency) {
                     const targetKey = dependency.target_type + ':' + dependency.target_id;
@@ -1323,21 +1506,22 @@
                         type: dependency.target_type,
                         id: dependency.target_id,
                         showMatches: [],
+                        unlockMatches: [],
                         hide: false,
                         lock: false,
                         disable: false,
                     };
-                    const isTriggered = Array.from(orderForm.querySelectorAll('input:checked')).some(function (input) {
-                        return Number(input.dataset.optionId || input.value) === Number(dependency.trigger_option_id);
-                    });
+                    const isTriggered = checkedOptions.has(Number(dependency.trigger_option_id));
 
                     if (dependency.action_type === 'show') state.showMatches.push(isTriggered);
+                    if (dependency.action_type === 'unlock') state.unlockMatches.push(isTriggered);
                     if (dependency.action_type === 'hide' && isTriggered) state.hide = true;
                     if (dependency.action_type === 'lock' && isTriggered) state.lock = true;
                     if (dependency.action_type === 'disable' && isTriggered) state.disable = true;
                     targetStates.set(targetKey, state);
                 });
 
+                const controlStates = new Map();
                 targetStates.forEach(function (state) {
                     const target = state.type === 'group'
                         ? orderForm.querySelector('[data-configured-group="' + state.id + '"]')
@@ -1345,19 +1529,68 @@
                     if (!target) return;
 
                     const isVisible = !state.hide && (state.showMatches.length === 0 || state.showMatches.some(Boolean));
-                    const isDisabled = !isVisible || state.lock || state.disable;
+                    const isLocked = state.lock || (state.unlockMatches.length > 0 && !state.unlockMatches.some(Boolean));
+                    const isDisabled = !isVisible || isLocked || state.disable;
                     target.classList.toggle('is-configured-hidden', !isVisible);
-                    target.classList.toggle('is-configured-locked', state.lock);
+                    target.classList.toggle('is-configured-locked', isLocked);
                     target.setAttribute('aria-hidden', isVisible ? 'false' : 'true');
 
                     target.querySelectorAll('input, select, textarea, button').forEach(function (control) {
-                        if (control.dataset.configuredOriginalDisabled === undefined) {
-                            control.dataset.configuredOriginalDisabled = control.disabled ? '1' : '0';
-                        }
-                        control.dataset.configuredDependencyDisabled = isDisabled ? '1' : '0';
-                        control.disabled = isDisabled || control.dataset.configuredOriginalDisabled === '1' || control.dataset.configuredQuantityDisabled === '1';
+                        const controlState = controlStates.get(control) || {disabled: false, locked: false};
+                        controlState.disabled ||= isDisabled;
+                        controlState.locked ||= isLocked;
+                        controlStates.set(control, controlState);
                     });
                 });
+
+                controlStates.forEach(function (state, control) {
+                    if (control.dataset.configuredOriginalDisabled === undefined) {
+                        control.dataset.configuredOriginalDisabled = control.disabled ? '1' : '0';
+                    }
+                    control.dataset.configuredDependencyDisabled = state.disabled ? '1' : '0';
+                    control.disabled = state.disabled || control.dataset.configuredOriginalDisabled === '1' || control.dataset.configuredQuantityDisabled === '1';
+                });
+
+                return controlStates;
+            };
+            const applyDependencies = function () {
+                // A replacement can trigger another rule. Keep checking until no
+                // checked choice is locked, and never retry a rejected choice.
+                const rejected = new Set();
+                const radioGroups = new Set();
+                while (true) {
+                    const controlStates = updateDependencyStates();
+                    let cleared = false;
+                    controlStates.forEach(function (state, control) {
+                        if (!state.locked || !control.checked || !control.hasAttribute('data-option-id')) return;
+                        control.checked = false;
+                        rejected.add(control);
+                        cleared = true;
+                        if (control.type === 'radio') radioGroups.add(control.closest('[data-configured-group]'));
+                    });
+
+                    // Recompute with the locked choices removed before picking a replacement.
+                    if (cleared) continue;
+
+                    let replaced = false;
+                    for (const group of radioGroups) {
+                        if (!group || group.classList.contains('is-configured-hidden') || group.querySelector('input[type="radio"]:checked:not(:disabled)')) continue;
+                        const replacement = Array.from(group.querySelectorAll('input[type="radio"]:not(:disabled)[data-option-id]')).find(function (input) {
+                            return !rejected.has(input) && input.dataset.optionDisabled !== '1';
+                        });
+                        if (replacement) {
+                            replacement.checked = true;
+                            replaced = true;
+                        }
+                    }
+                    if (!replaced) return;
+                }
+            };
+            const missingRequiredRadioChoice = function (group) {
+                if (group.classList.contains('is-configured-hidden') || !group.querySelector('input[type="radio"][required]')) return false;
+                const radios = Array.from(group.querySelectorAll('input[type="radio"]'));
+                return radios.some(input => !input.disabled || input.closest('.is-configured-locked'))
+                    && !radios.some(input => input.checked && !input.disabled);
             };
             const attemptedSteps = new Set();
             const updateRequiredMessages = function () {
@@ -1366,12 +1599,8 @@
                     step.querySelectorAll('.configured-option-group').forEach(function (group) {
                         const message = group.querySelector('.configured-required');
                         if (!message) return;
-                        const missing = !group.classList.contains('is-configured-hidden') && Array.from(group.querySelectorAll('input[required]:not(:disabled), select[required]:not(:disabled), textarea[required]:not(:disabled)')).some(function (input) {
-                            if (input.type === 'radio') {
-                                return !Array.from(group.querySelectorAll('input[type="radio"]:checked:not(:disabled)')).some(candidate => candidate.name === input.name);
-                            }
-                            return !input.validity.valid;
-                        });
+                        const missing = missingRequiredRadioChoice(group)
+                            || (!group.classList.contains('is-configured-hidden') && Array.from(group.querySelectorAll('input[required]:not([type="radio"]):not(:disabled), select[required]:not(:disabled), textarea[required]:not(:disabled)')).some(input => !input.validity.valid));
                         message.hidden = !attempted || !missing;
                     });
                 });
@@ -1380,6 +1609,20 @@
                 const step = orderForm.querySelector('[data-configured-step="' + currentStep + '"]');
                 if (!step) return true;
                 attemptedSteps.add(currentStep);
+                const missingRadioGroup = Array.from(orderForm.querySelectorAll('[data-configured-group]')).find(function (group) {
+                    return Number(group.closest('[data-configured-step]')?.dataset.configuredStep) <= currentStep
+                        && missingRequiredRadioChoice(group);
+                });
+                if (missingRadioGroup) {
+                    const missingStep = Number(missingRadioGroup.closest('[data-configured-step]').dataset.configuredStep);
+                    attemptedSteps.add(missingStep);
+                    if (missingStep !== currentStep) showStep(missingStep, true);
+                    updateRequiredMessages();
+                    const available = missingRadioGroup.querySelector('input[type="radio"]:not(:disabled)');
+                    if (available) available.focus();
+                    else missingRadioGroup.scrollIntoView({block: 'center'});
+                    return false;
+                }
                 updateRequiredMessages();
 
                 const disabledInput = step.querySelector('input:checked:not(:disabled)[data-option-disabled="1"]');
@@ -1391,7 +1634,18 @@
 
                 const quantityIsInThisStep = quantityInput && !quantityInput.disabled && step.contains(quantityInput);
                 const isFinalStep = currentStep === stepLinks.length - 1;
+                const invalidOptionQuantity = optionQuantityInputs.find(input => !input.disabled
+                    && (isFinalStep || step.contains(input)) && !input.validity.valid);
+                if (invalidOptionQuantity) {
+                    if (!step.contains(invalidOptionQuantity)) {
+                        showStep(Number(invalidOptionQuantity.closest('[data-configured-step]').dataset.configuredStep), true);
+                    }
+                    invalidOptionQuantity.reportValidity();
+                    invalidOptionQuantity.focus();
+                    return false;
+                }
                 if (quantityInput && !quantityInput.disabled && (quantityIsInThisStep || isFinalStep)) {
+                    quantityValidationAttempted = true;
                     const bounds = applyQuantityRules();
                     const submittedQuantity = quantityInput.value.trim() === '' ? 1 : Number(quantityInput.value);
                     const isOutsideConfiguredBounds = bounds.hasRule
@@ -1404,7 +1658,15 @@
                                 ? 'ご注文数量は' + bounds.min + '個以上で入力してください。'
                                 : 'ご注文数量は' + bounds.max + '個以下で入力してください。');
                         quantityInput.setCustomValidity(message);
+                    } else if (isFinalStep && quantityInput.validity.valid && findProductTier(submittedQuantity, selectedOptionIds()).missing) {
+                        quantityInput.setCustomValidity('この数量に対応する製作料金がありません。');
+                        if (!quantityIsInThisStep) {
+                            showStep(Number(quantityInput.closest('[data-configured-step]').dataset.configuredStep), true);
+                        }
                     }
+
+                    const quantityGuidance = quantityInput.closest('.configured-quantity-input')?.querySelector('.configured-quantity-guidance');
+                    if (quantityGuidance) quantityGuidance.hidden = quantityInput.validity.valid;
 
                     if (!quantityInput.checkValidity()) {
                         quantityInput.reportValidity();
@@ -1413,16 +1675,9 @@
                     }
                 }
 
-                const requiredInputs = Array.from(step.querySelectorAll('input[required]:not(:disabled), select[required]:not(:disabled), textarea[required]:not(:disabled)'));
+                const requiredInputs = Array.from(step.querySelectorAll('input[required]:not([type="radio"]):not(:disabled), select[required]:not(:disabled), textarea[required]:not(:disabled)'));
                 for (const input of requiredInputs) {
-                    if (input.type === 'radio') {
-                        const selected = Array.from(step.querySelectorAll('input[type="radio"]:checked')).some(function (candidate) {
-                            return candidate.name === input.name;
-                        });
-                        if (selected) continue;
-                    } else if (input.checkValidity()) {
-                        continue;
-                    }
+                    if (input.checkValidity()) continue;
 
                     input.reportValidity();
                     input.focus();
@@ -1450,6 +1705,7 @@
             });
             orderForm.querySelector('[data-configured-clear]')?.addEventListener('click', function () {
                 attemptedSteps.clear();
+                quantityValidationAttempted = false;
                 orderForm.querySelector('#configured-order-form')?.reset();
                 updateRequiredMessages();
                 customerDetails?.querySelectorAll('input').forEach(function (input) { input.value = ''; });
@@ -1546,47 +1802,87 @@
                     field.value = value == null ? '' : String(value);
                     exportForm.appendChild(field);
                 };
-                const amountFromText = function (value) {
-                    const amount = Number(String(value || '').replace(/[^0-9.-]/g, ''));
-                    return Number.isFinite(amount) ? Math.round(amount) : 0;
-                };
-
                 addField('_token', estimateCsrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '');
                 addField('quantity', getOrderQuantity());
-                selectedOptionIds().forEach(function (id) {
+                addOptionQuantities(addField);
+                const selectedIds = selectedOptionIds();
+                selectedIds.forEach(function (id) {
                     addField('selected_option_ids[]', id);
                 });
-                const totalText = orderForm.querySelector('[data-configured-price-row="total"]')?.textContent
-                    || orderForm.querySelector('.prd_total')?.textContent;
-                const subtotalText = orderForm.querySelector('[data-configured-price-row="subtotal"]')?.textContent || totalText;
-                const discountText = orderForm.querySelector('[data-configured-price-row="discount"]')?.textContent;
-                addField('total_amount', amountFromText(totalText));
-                addField('subtotal_amount', amountFromText(subtotalText));
-                addField('shipping_amount', amountFromText(orderForm.querySelector('[data-configured-price-row="shipping"]')?.textContent));
-                addField('discount_amount', amountFromText(discountText));
+                addPriceTotals(addField);
 
                 orderForm.querySelectorAll('[data-estimate-customer]').forEach(function (input) {
                     addField(input.name, input.value.trim());
                 });
 
-                const pdfSummaryCells = Array.from(orderForm.querySelectorAll('[data-configured-pdf-summary]'));
-                pdfSummaryCells.forEach(function (cell, index) {
+                const pdfPriceRows = [
+                    { label: '商品代金', amount: priceBreakdown.productTotal, kind: 'product', price_type: priceBreakdown.isFixedTotal ? 'per_order' : 'per_piece' },
+                    { label: pricesExcludeTax ? '送料(税抜)' : '送料(税込)', amount: priceTotals.shipping, kind: 'shipping' },
+                ];
+                const specificationFields = Array.from(orderForm.querySelectorAll('[data-configured-pdf-summary]'), function (cell, index) {
                     const label = cell.closest('tr')?.querySelector('td:first-child')?.textContent.trim() || '';
+                    addField('summary[' + index + '][key]', cell.dataset.configuredPdfSummary || '');
                     addField('summary[' + index + '][label]', label);
                     addField('summary[' + index + '][value]', cell.textContent.trim());
+                    return {
+                        groupId: Number(cell.dataset.configuredSummaryGroup),
+                        optionId: Number(cell.dataset.configuredSummaryOption),
+                        label,
+                    };
+                });
+                const priceFields = pdfPriceFields === null ? specificationFields : pdfPriceFields.map(function (field) {
+                    const [type, id] = field.key.split('-');
+                    return {
+                        groupId: type === 'group' ? Number(id) : null,
+                        optionId: type === 'option' ? Number(id) : null,
+                        label: field.label,
+                    };
                 });
 
-                Array.from(orderForm.querySelectorAll('.configured-price-table tbody tr')).forEach(function (row, index) {
-                    const cells = Array.from(row.children);
-                    const valueCell = cells[1];
-                    const marker = valueCell?.matches('[data-configured-price-row]')
-                        ? valueCell
-                        : valueCell?.querySelector('[data-configured-price-row]');
-                    const label = cells[0]?.textContent.trim() || '';
-                    const kind = marker?.dataset.configuredPriceRow || (label === '商品代金' ? 'product' : 'charge');
-                    addField('price_rows[' + index + '][label]', label);
-                    addField('price_rows[' + index + '][amount]', amountFromText(valueCell?.textContent));
-                    addField('price_rows[' + index + '][kind]', kind);
+                priceFields.forEach(function ({ groupId, optionId, label }) {
+                    const option = optionId ? orderForm.querySelector('input[data-option-id="' + optionId + '"]') : null;
+                    const group = groupId
+                        ? orderForm.querySelector('[data-configured-group="' + groupId + '"]')
+                        : option?.closest('[data-configured-group]');
+                    if (!group) return;
+
+                    const selectedInputs = Array.from(group.querySelectorAll('input:checked:not(:disabled)[data-option-id]'))
+                        .filter(input => !optionId || Number(input.dataset.optionId) === optionId);
+                    if (!selectedInputs.length) return;
+
+                    const useSelectedOptionName = group.dataset.configuredDisplayType === 'paper_preview'
+                        || group.hasAttribute('data-configured-part-group');
+                    const selectedNames = selectedInputs.map(input => input.dataset.optionName?.trim()).filter(Boolean).join('、');
+                    const defaultPriceLabel = optionId || useSelectedOptionName ? selectedNames : group.dataset.configuredGroupName;
+                    const priceLabel = pdfPriceFields === null
+                        ? ((useSelectedOptionName && selectedNames) || label)
+                        : (label || defaultPriceLabel);
+                    if (!priceLabel) return;
+
+                    const lines = new Map();
+                    selectedInputs.forEach(function (input) {
+                        priceBreakdown.chargesByPriceType.get(Number(input.dataset.optionId))?.forEach(function (charge, priceType) {
+                            const line = lines.get(priceType) ?? { amount: 0, unitPrice: 0 };
+                            line.amount += charge.amount;
+                            line.unitPrice += charge.unitPrice;
+                            lines.set(priceType, line);
+                        });
+                    });
+                    if (!lines.size) lines.set('per_piece', { amount: 0, unitPrice: 0 });
+
+                    lines.forEach(function (line, priceType) {
+                        pdfPriceRows.push({
+                            label: priceLabel, amount: line.amount, kind: 'charge', selected: '1',
+                            key: optionId ? 'option-' + optionId : 'group-' + group.dataset.configuredGroup,
+                            price_type: priceType, unit_price: line.unitPrice.toFixed(2),
+                        });
+                    });
+                });
+
+                pdfPriceRows.forEach(function (row, index) {
+                    Object.entries(row).forEach(function ([key, value]) {
+                        addField('price_rows[' + index + '][' + key + ']', value);
+                    });
                 });
 
                 document.body.appendChild(exportForm);
@@ -1603,16 +1899,17 @@
             orderForm.querySelectorAll('.configured-option-description a[href="#option-group-help"]').forEach(function (link) {
                 const group = link.closest('.configured-option-group');
                 const modal = group?.querySelector('[data-configured-help-modal]');
+                if (!modal) {
+                    link.replaceWith(...link.childNodes);
+                    return;
+                }
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'configured-help-button';
                 while (link.firstChild) button.appendChild(link.firstChild);
-                button.disabled = !modal;
-                if (modal) {
-                    button.dataset.configuredHelpOpen = modal.id;
-                    button.setAttribute('aria-haspopup', 'dialog');
-                    button.setAttribute('aria-controls', modal.id);
-                }
+                button.dataset.configuredHelpOpen = modal.id;
+                button.setAttribute('aria-haspopup', 'dialog');
+                button.setAttribute('aria-controls', modal.id);
                 link.replaceWith(button);
             });
             orderForm.querySelectorAll('[data-configured-help-open]').forEach(function (button) {

@@ -4,6 +4,7 @@
     $isProductDataBuilder = ($layoutBuilderMode ?? 'product') === 'product_data';
     $isCustomPageBuilder = ($layoutBuilderMode ?? 'product') === 'custom_page';
     $isGuideBuilder = ($layoutBuilderMode ?? 'product') === 'guide';
+    $componentCatalog = \App\Support\LayoutComponentCatalog::forMode($layoutBuilderMode ?? 'product');
     $isCmsBuilder = $isProductDataBuilder || $isCustomPageBuilder || $isGuideBuilder;
     $layoutBuilderApiBase = $layoutBuilderApiBase ?? '/api/v1/admin/product-layouts';
     $layoutBuilderIndexUrl = $layoutBuilderIndexUrl ?? route('admin.product-layouts.index');
@@ -92,310 +93,13 @@
 
                 <div class="card-body">
 
-                    {{-- ====================================================
-                        BASIC
-                    ==================================================== --}}
-                    <small class="component-category">
-                        BASIC
-                    </small>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="heading"
-                    >
-                        <span>H</span>
-                        {{ $isProductDataBuilder ? 'Page / Section Heading' : 'Heading' }}
-                    </button>
-
-
-                    @if ($isCmsBuilder)
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="head_section"
-                    >
-                        <span>HS</span>
-                        Head Section
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="head_sub_section"
-                    >
-                        Head Sub Section
-                    </button>
-                    @endif
-
-
-                    @if ($isGuideBuilder)
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="guide_main"
-                    >
-                        <span>GM</span>
-                        Guide Main
-                    </button>
-                    @endif
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="rich_text"
-                    >
-                        <span>¶</span>
-                        Text
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="image"
-                    >
-                        <span>🖼</span>
-                        Image
-                    </button>
-
-                    @unless($isCmsBuilder)
-                        <button type="button" class="component-button add-block" data-type="image_detail_pair">Image Detail Pair</button>
-                        <button type="button" class="component-button add-block" data-type="image_swatches">Image Swatches</button>
-                    @endunless
-
-
-                    @if ($isGuideBuilder)
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="step_information"
-                    >
-                        <span>STEP</span>
-                        Step Information
-                    </button>
-                    @endif
-
-
-                    @if ($isCustomPageBuilder)
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="multi_photo"
-                    >
-                        <span>MP</span>
-                        Multi Photo
-                    </button>
-                    @endif
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="youtube"
-                    >
-                        <span>▶</span>
-                        {{ $isProductDataBuilder ? 'YouTube Video' : 'YouTube' }}
-                    </button>
-
-
-                    @if ($isGuideBuilder || ! $isCmsBuilder)
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="related_blogs"
-                    >
-                        <span>📰</span>
-                        Related Blogs
-                    </button>
-                    @endif
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="button"
-                    >
-                        <span>▣</span>
-                        {{ $isProductDataBuilder ? 'Download / Action Button' : 'Button' }}
-                    </button>
-
-
-                    @if ($isCmsBuilder)
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="template_button"
-                    >
-                        <span>DL</span>
-                        Template Button
-                    </button>
-                    @endif
-
-
-                    {{-- NEW --}}
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="text_link"
-                    >
-                        <span>🔗</span>
-                        Text Link
-                    </button>
-
-
-                    {{-- NEW --}}
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="custom_table"
-                    >
-                        <span>▦</span>
-                        {{ $isProductDataBuilder ? 'Guide Table' : 'Custom Table' }}
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="info_card"
-                    >
-                        <span>▤</span>
-                        {{ $isProductDataBuilder ? 'Title / Notice Box' : 'Info Card' }}
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="accordion"
-                    >
-                        <span>☰</span>
-                        {{ $isProductDataBuilder ? 'Expandable Note' : 'Accordion' }}
-                    </button>
-
-
-                    @unless ($isCmsBuilder)
-                    <button type="button" class="component-button add-block" data-type="product_anatomy">Product Anatomy</button>
-                    <button type="button" class="component-button add-block" data-type="gallery_showcase">Gallery Showcase</button>
-                    <button type="button" class="component-button add-block" data-type="usage_examples">Usage Examples</button>
-                    <button type="button" class="component-button add-block" data-type="product_catalog">Product Catalog</button>
-                    <button type="button" class="component-button add-block" data-type="custom_faq">Custom FAQ</button>
-                    <button type="button" class="component-button add-block" data-type="x_posts">X Posts</button>
-                    <button type="button" class="component-button add-block" data-type="attachment_gallery">
-                        Attachment Gallery
-                    </button>
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="option_card_grid"
-                    >
-                        <span>🗂</span>
-                        OptionCardGrid
-                    </button>
-                    @endunless
-
-
-                    @unless ($isCmsBuilder)
-                    <hr>
-
-
-                    {{-- ====================================================
-                        PRODUCT
-                    ==================================================== --}}
-                    <small class="component-category">
-                        PRODUCT
-                    </small>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="product_header"
-                    >
-                        Product Header
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="product_gallery"
-                    >
-                        Product Gallery
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="product_details"
-                    >
-                        Product Details
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="faq"
-                    >
-                        Product FAQ
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="review"
-                    >
-                        Product Review
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="template_button"
-                    >
-                        Template Button
-                    </button>
-
-
-                    <button type="button" class="component-button add-block" data-type="price_matrix">
-                        Price Matrix
-                    </button>
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="price_accordion"
-                    >
-                        Price
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="shipping_schedule"
-                    >
-                        Shipping Schedule
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="production_schedule"
-                    >
-                        Production Schedule
-                    </button>
-                    @endunless
-
+                    @foreach (['basic' => 'BASIC', 'product' => 'PRODUCT'] as $group => $sectionLabel)
+                        @if ($group === 'basic' || !$isCmsBuilder)
+                            @if ($group === 'product')<hr>@endif
+                            <small class="component-category">{{ $sectionLabel }}</small>
+                            @include('admin.product-layouts.component-buttons', ['group' => $group])
+                        @endif
+                    @endforeach
 
                     <hr>
 
@@ -461,24 +165,7 @@
                     <hr>
 
 
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="divider"
-                    >
-                        <span>─</span>
-                        Divider
-                    </button>
-
-
-                    <button
-                        type="button"
-                        class="component-button add-block"
-                        data-type="spacer"
-                    >
-                        <span>↕</span>
-                        Spacer
-                    </button>
+                    @include('admin.product-layouts.component-buttons', ['group' => 'layout'])
 
 
                     <div class="alert alert-light border mt-3 mb-0 small">
@@ -553,6 +240,8 @@
                                     @endforeach
                                 </select>
                                 <button type="button" id="layout-preview-refresh" class="btn btn-sm btn-outline-secondary ml-2" hidden>Refresh preview</button>
+                                <button type="button" class="btn btn-sm btn-outline-primary ml-2" data-open-layout-assistant
+                                    data-layout-id="{{ $productLayout->id }}">Ask Layout Assistant</button>
                             </div>
                         @endunless
 
@@ -908,6 +597,9 @@
 
 </div>
 
+@unless($isCmsBuilder)
+    @include('admin.product-layouts.assistant')
+@endunless
 @endsection
 
 
@@ -1152,7 +844,17 @@
     pointer-events: none;
 }
 
-.sim-accordion-header:has(> iframe) {
+.builder-component-preview {
+    position: relative;
+}
+
+.builder-component-preview iframe[data-preview-staging] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    visibility: hidden;
+}
+
+.sim-accordion-header:has(> iframe:not([data-preview-staging])) {
     padding: 0;
     background: transparent;
 }
@@ -1409,7 +1111,8 @@
     pointer-events: none;
 }
 
-.add-block[draggable="true"] {
+.add-block[draggable="true"],
+.add-row[draggable="true"] {
     cursor: grab;
 }
 
@@ -2005,9 +1708,7 @@
 
     color: #fff;
 
-    background:
-        linear-gradient(rgba(0, 0, 0, .24), rgba(0, 0, 0, .24)),
-        url('/products/img/rubber-production-yt.webp') center / cover;
+    background: #191919;
 }
 
 
@@ -2846,8 +2547,14 @@ document.addEventListener(
             let requested = null;
             let fragments = new Map();
             let head = '';
-            let version = 0;
             const observers = new Map();
+
+            const removeFrame = frame => {
+                if (!frame) return;
+                observers.get(frame)?.disconnect();
+                observers.delete(frame);
+                frame.remove();
+            };
 
             const showFragments = () => {
                 for (const [frame, observer] of observers) {
@@ -2858,22 +2565,32 @@ document.addEventListener(
                 }
                 document.querySelectorAll('.builder-component-preview').forEach(slot => {
                     const html = fragments.get(slot.dataset.previewBlockId);
-                    if (slot.dataset.previewVersion === String(version)) return;
-                    slot.dataset.previewVersion = version;
                     const placeholder = slot.querySelector(':scope > .builder-component-placeholder');
-                    const current = slot.querySelector(':scope > iframe');
-                    if (current) {
-                        observers.get(current)?.disconnect();
-                        observers.delete(current);
-                        current.remove();
+                    const current = slot.querySelector(':scope > iframe:not([data-preview-staging])');
+                    const staging = slot.querySelector(':scope > iframe[data-preview-staging]');
+                    if (!html) {
+                        removeFrame(staging);
+                        removeFrame(current);
+                        if (placeholder) placeholder.hidden = false;
+                        return;
                     }
-                    if (placeholder) placeholder.hidden = Boolean(html);
-                    if (!html) return;
+                    const source = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${head}
+                        <style>html,body{width:100%!important;min-width:0!important;margin:0!important;padding:0!important;overflow:hidden!important;background:transparent!important}
+                        #builder-preview-content{display:flow-root;width:100%}</style></head>
+                        <body id="top"><div id="builder-preview-content" class="product-cms-page">${html}</div></body></html>`;
+                    if (current?.srcdoc === source) {
+                        removeFrame(staging);
+                        return;
+                    }
+                    if (staging?.srcdoc === source) return;
+                    removeFrame(staging);
+
                     const frame = document.createElement('iframe');
                     frame.title = 'Product component preview';
                     frame.tabIndex = -1;
                     frame.setAttribute('aria-hidden', 'true');
                     frame.setAttribute('sandbox', 'allow-same-origin');
+                    frame.dataset.previewStaging = '';
                     frame.addEventListener('load', () => {
                         const content = frame.contentDocument?.getElementById('builder-preview-content');
                         if (!content || !frame.isConnected) return;
@@ -2886,11 +2603,13 @@ document.addEventListener(
                         observers.set(frame, observer);
                         observer.observe(content);
                         resize();
+                        if (frame.hasAttribute('data-preview-staging')) {
+                            removeFrame(current);
+                            if (placeholder) placeholder.hidden = true;
+                            frame.removeAttribute('data-preview-staging');
+                        }
                     });
-                    frame.srcdoc = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${head}
-                        <style>html,body{width:100%!important;min-width:0!important;margin:0!important;padding:0!important;overflow:hidden!important;background:transparent!important}
-                        #builder-preview-content{display:flow-root;width:100%}</style></head>
-                        <body id="top"><div id="builder-preview-content" class="product-cms-page">${html}</div></body></html>`;
+                    frame.srcdoc = source;
                     slot.append(frame);
                 });
             };
@@ -2921,7 +2640,6 @@ document.addEventListener(
                     block.querySelectorAll('script').forEach(script => script.remove());
                     fragments.set(id, block.outerHTML);
                 });
-                version++;
             };
 
             const load = async (force = false) => {
@@ -2933,7 +2651,7 @@ document.addEventListener(
 
                 pending?.abort();
                 requested = key;
-                status.hidden = false;
+                status.hidden = fragments.size > 0;
                 status.classList.remove('text-danger');
                 status.textContent = 'Loading product preview…';
                 refresh.disabled = true;
@@ -2958,6 +2676,7 @@ document.addEventListener(
                     status.hidden = true;
                 } catch (error) {
                     if (pending !== request) return;
+                    status.hidden = false;
                     status.classList.add('text-danger');
                     status.textContent = error.message;
                 } finally {
@@ -3111,17 +2830,8 @@ document.addEventListener(
                         'click',
                         function () {
 
-                            const widths =
-                                String(
-                                    this.dataset
-                                        .widths
-                                )
-                                .split(',')
-                                .map(Number);
-
-
                             addRow(
-                                widths
+                                layoutPresetWidths(this)
                             );
 
                         }
@@ -3147,9 +2857,12 @@ document.addEventListener(
             );
 
 
-        function addRow(
-            widths
-        )
+        function layoutPresetWidths(button)
+        {
+            return button.dataset.widths.split(',').map(Number);
+        }
+
+        function addRow(widths, destination = null)
         {
             const row = {
 
@@ -3158,7 +2871,7 @@ document.addEventListener(
 
 
                 region:
-                    'before_order',
+                    destination?.region ?? 'before_order',
 
                 columns:
                     widths.map(
@@ -3185,9 +2898,8 @@ document.addEventListener(
             };
 
 
-            rows.push(
-                row
-            );
+            const beforeIndex = rows.findIndex(existing => existing.id === destination?.beforeRowId);
+            rows.splice(beforeIndex === -1 ? rows.length : beforeIndex, 0, row);
 
 
             selectedColumnId =
@@ -3265,34 +2977,38 @@ document.addEventListener(
             if (!destination) openEditor(block.id);
         }
 
-        function bindComponentPaletteDrag()
+        function bindBuilderPaletteDrag()
         {
             const line = document.createElement('div');
             line.className = 'component-palette-drop-line';
             line.hidden = true;
             line.setAttribute('aria-hidden', 'true');
             document.body.append(line);
-            let draggedType = null;
+            let draggedItem = null;
 
             const clearDrag = () => {
-                draggedType = null;
+                draggedItem = null;
                 line.hidden = true;
                 stopDragAutoScroll();
             };
 
-            document.querySelectorAll('.builder-sidebar .add-block[data-type]').forEach(button => {
+            document.querySelectorAll('.builder-sidebar .add-block[data-type], .builder-sidebar .add-row[data-widths]').forEach(button => {
                 button.draggable = true;
                 button.addEventListener('dragstart', event => {
                     if (!event.dataTransfer) return;
-                    draggedType = button.dataset.type;
+                    const type = button.dataset.type;
+                    draggedItem = type ? {type} : {widths: layoutPresetWidths(button)};
                     event.dataTransfer.effectAllowed = 'copy';
-                    event.dataTransfer.setData('application/x-layout-component', draggedType);
+                    event.dataTransfer.setData(
+                        type ? 'application/x-layout-component' : 'application/x-layout-row',
+                        type || button.dataset.widths
+                    );
                     startDragAutoScroll(event);
                 });
                 button.addEventListener('dragend', clearDrag);
             });
 
-            const dropPosition = event => {
+            const componentDropPosition = event => {
                 const target = event.target;
                 if (!(target instanceof Element) || (!canvas.contains(target) && !afterOrderCanvas.contains(target))) return null;
 
@@ -3302,7 +3018,7 @@ document.addEventListener(
                 if (!shell || !list) return null;
 
                 const accordionId = list.dataset.accordionId ?? null;
-                if (accordionId && draggedType === 'accordion') return null;
+                if (accordionId && draggedItem.type === 'accordion') return null;
 
                 const blocks = Array.from(list.children)
                     .filter(child => child.classList.contains('builder-block'))
@@ -3319,8 +3035,40 @@ document.addEventListener(
                 return {columnId: shell.dataset.columnId, accordionId, index, area, y};
             };
 
+            const previewPage = canvas.parentElement;
+            const empty = document.getElementById('builder-empty');
+            const orderForm = document.getElementById('preview-order-form');
+            const rowDropPosition = event => {
+                const target = event.target;
+                if (!(target instanceof Element) || !previewPage.contains(target)) return null;
+
+                const order = orderForm.getBoundingClientRect();
+                const showOrder = order.height > 0;
+                if (showOrder && event.clientY >= order.top && event.clientY < order.bottom) return null;
+
+                const afterOrder = showOrder && event.clientY >= order.bottom;
+                const rowCanvas = afterOrder ? afterOrderCanvas : canvas;
+                const rowElements = Array.from(rowCanvas.children).filter(element => element.matches('.layout-row'));
+                const bounds = rowElements.map(element => element.getBoundingClientRect());
+                const nextIndex = bounds.findIndex(rect => event.clientY < rect.top + rect.height / 2);
+                const index = nextIndex === -1 ? bounds.length : nextIndex;
+                const previous = bounds[index - 1];
+                const next = bounds[index];
+                const emptyArea = empty.getBoundingClientRect();
+                const area = canvas.getBoundingClientRect();
+                const y = previous && next ? (previous.bottom + next.top) / 2
+                    : previous ? previous.bottom + 8
+                    : next ? next.top - 8
+                    : afterOrder ? order.bottom + 8
+                    : emptyArea.height ? emptyArea.top + emptyArea.height / 2
+                    : area.top + 4;
+                return {region: afterOrder ? 'after_order' : 'before_order', beforeRowId: rowElements[index]?.dataset.rowId, area, y};
+            };
+
+            const dropPosition = event => draggedItem.widths ? rowDropPosition(event) : componentDropPosition(event);
+
             document.addEventListener('dragover', event => {
-                if (!draggedType) return;
+                if (!draggedItem) return;
                 const position = dropPosition(event);
                 line.hidden = !position;
                 if (!position) return;
@@ -3333,14 +3081,15 @@ document.addEventListener(
             });
 
             document.addEventListener('drop', event => {
-                if (!draggedType) return;
-                const type = draggedType;
+                if (!draggedItem) return;
+                const {type, widths} = draggedItem;
                 const position = dropPosition(event);
                 clearDrag();
                 if (!position) return;
 
                 event.preventDefault();
-                addBlock(type, position);
+                if (widths) addRow(widths, position);
+                else addBlock(type, position);
             });
         }
 
@@ -3387,7 +3136,7 @@ document.addEventListener(
                     return {...base, main_image_width: 65};
 
                 case 'image_swatches':
-                    return {...base, swatch_width: 106, swatch_gap: 10};
+                    return {...base, swatch_width: 106, swatch_gap: 10, swatch_columns: 0, swatch_mobile_columns: 0, swatch_label_position: 'bottom', swatch_open_modal: false};
 
                 case 'image':
 
@@ -3468,17 +3217,63 @@ document.addEventListener(
         |--------------------------------------------------------------------------
         */
 
+        function syncProductPreviewTree(container, draft)
+        {
+            // Detaching an iframe, even briefly, reloads its document.
+            const key = element => {
+                const {rowId, columnId, blockId, blockType, previewBlockId, accordionId} = element.dataset;
+                return JSON.stringify([
+                    element.tagName, element.classList[0],
+                    rowId, columnId, blockId, blockType, previewBlockId, accordionId,
+                ]);
+            };
+            const existing = new Map();
+            for (const element of container.children) {
+                const matches = existing.get(key(element)) ?? [];
+                matches.push(element);
+                existing.set(key(element), matches);
+            }
+            const pairs = Array.from(draft.children, next => [next, existing.get(key(next))?.shift()]);
+            for (const unused of existing.values()) {
+                unused.forEach(element => element.remove());
+            }
+
+            let cursor = container.firstElementChild;
+            for (const [next, current] of pairs) {
+                const element = current ?? next;
+                if (element !== cursor) {
+                    if (current && typeof container.moveBefore === 'function') container.moveBefore(element, cursor);
+                    else container.insertBefore(element, cursor);
+                }
+                cursor = element.nextElementSibling;
+                if (!current) continue;
+
+                for (const attr of Array.from(current.attributes)) {
+                    if (!next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+                }
+                for (const attr of next.attributes) {
+                    if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+                }
+
+                if (next.matches('.builder-component-preview')) {
+                    const placeholder = current.querySelector(':scope > .builder-component-placeholder');
+                    const markup = next.querySelector(':scope > .builder-component-placeholder')?.innerHTML;
+                    if (placeholder && markup !== undefined && placeholder.innerHTML !== markup) placeholder.innerHTML = markup;
+                } else if (next.querySelector('.builder-component-preview')) {
+                    syncProductPreviewTree(current, next);
+                } else if (current.innerHTML !== next.innerHTML) {
+                    current.replaceChildren(...next.childNodes);
+                }
+            }
+        }
+
         function render()
         {
             destroySortables();
 
 
-            canvas.innerHTML =
-                '';
-
-
-            afterOrderCanvas.innerHTML =
-                '';
+            const beforeDraft = document.createDocumentFragment();
+            const afterDraft = document.createDocumentFragment();
 
 
             const renderRow =
@@ -3708,7 +3503,7 @@ document.addEventListener(
                     row =>
                         renderRow(
                             row,
-                            canvas
+                            beforeDraft
                         )
                 );
 
@@ -3725,9 +3520,17 @@ document.addEventListener(
                 row =>
                     renderRow(
                         row,
-                        afterOrderCanvas
+                        afterDraft
                     )
             );
+
+            if (document.getElementById('layout-preview-product')?.value) {
+                syncProductPreviewTree(canvas, beforeDraft);
+                syncProductPreviewTree(afterOrderCanvas, afterDraft);
+            } else {
+                canvas.replaceChildren(beforeDraft);
+                afterOrderCanvas.replaceChildren(afterDraft);
+            }
 
 
             afterOrderRegion.classList.toggle(
@@ -4158,14 +3961,24 @@ document.addEventListener(
 
 
                 case 'image_swatches': {
-                    const width = Math.max(48, Math.min(240, Number(block.settings?.swatch_width ?? 106))) || 106;
+                    const width = Math.max(48, Math.min(600, Number(block.settings?.swatch_width ?? 106))) || 106;
                     const gap = Math.max(0, Math.min(48, Number(block.settings?.swatch_gap ?? 10))) || 0;
+                    const columns = [1, 2, 3, 4, 5, 6, 7, 8].includes(Number(block.settings?.swatch_columns)) ? Number(block.settings.swatch_columns) : 0;
+                    const mobileColumns = [1, 2, 3, 4].includes(Number(block.settings?.swatch_mobile_columns)) ? Number(block.settings.swatch_mobile_columns) : 0;
+                    const labelPosition = block.settings?.swatch_label_position === 'top' ? 'top' : 'bottom';
+                    const openModal = block.settings?.swatch_open_modal === true || block.settings?.swatch_open_modal === 1 || block.settings?.swatch_open_modal === '1';
+                    const limitWidth = [true, 1, '1'].includes(block.settings?.swatch_limit_column_width);
+                    const classes = `image-swatches${columns ? ' image-swatches--columns' : ''}${mobileColumns ? ' image-swatches--mobile-columns' : ''}${limitWidth ? ' image-swatches--limited-columns' : ''}`;
+                    const gridStyle = `${columns ? `--image-swatch-columns:${columns};` : ''}${mobileColumns ? `--image-swatch-mobile-columns:${mobileColumns};` : ''}`;
                     return contentWrapper(block, `
-                        <div class="image-swatches" style="--image-swatch-width:${width}px;--image-swatch-gap:${gap}px">
-                            ${['First sample', 'Second sample'].map(label => `
+                        <div class="${classes}" style="--image-swatch-width:${width}px;--image-swatch-gap:${gap}px;${gridStyle}">
+                            ${['First sample', 'Second sample'].map((label, index) => `
                                 <figure class="image-swatches__item">
+                                    ${labelPosition === 'top' ? `<div class="image-swatches__label">${label}</div>` : ''}
                                     <span class="image-swatches__placeholder">Image</span>
-                                    <figcaption class="image-swatches__label">${label}</figcaption>
+                                    ${openModal && ![false, 0, '0'].includes(block.settings?.swatch_show_zoom_hint) ? `<small class="image-swatches__zoom-hint">${escapeHtml(block.settings?.swatch_zoom_hint_text || 'Click to enlarge')}</small>` : ''}
+                                    ${labelPosition === 'bottom' ? `<div class="image-swatches__label">${label}</div>` : ''}
+                                    <figcaption class="image-swatches__caption">Sample caption ${index + 1}</figcaption>
                                 </figure>
                             `).join('')}
                         </div>
@@ -4627,6 +4440,9 @@ document.addEventListener(
                 case 'gallery_showcase':
                     return contentWrapper(block, `<h3>Gallery Showcase</h3><p>Selected gallery images with tag filters.</p><div style="display:flex;gap:8px;margin-bottom:12px">${['Individual','Company','Red','Blue'].map(t=>`<span style="background:#e49e00;color:#fff;padding:4px 12px;border-radius:20px">${t}</span>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(${Number(block.settings?.showcase?.columns)||3},minmax(0,1fr));gap:16px">${[1,2,3].map(n=>`<div><div style="background:#ff8000;color:white;text-align:center;border-radius:4px">Example ${n}</div><div style="aspect-ratio:1;background:#f5f5f5;border:1px solid #ddd;display:grid;place-items:center">Gallery image ${n}</div><small style="color:blue">Click to enlarge</small></div>`).join('')}</div>`);
 
+                case 'product_features':
+                    return contentWrapper(block, '<div style="display:flex;align-items:center;gap:16px;margin-bottom:8px"><span style="color:#f7df00;font-size:48px;font-weight:bold">1</span><strong>Feature title</strong></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px"><div style="display:grid;place-items:center;aspect-ratio:3/2;background:#f1f3f5">Feature image</div><p>Feature description</p></div>');
+
                 case 'usage_examples':
                     return contentWrapper(block, `<strong>利用事例</strong><p>商品の利用事例をご紹介します。</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;">${[1,2].map(n=>`<div style="border:1px solid #ddd;padding:12px;background:#fff;"><div style="aspect-ratio:1;background:#f1f3f5;display:grid;place-items:center;">Example image ${n}</div><small style="color:blue;">クリックすると拡大します</small><div style="text-align:right;font-size:10px;">2026年6月12日</div><strong>Example title ${n}</strong><p>Example description</p></div>`).join('')}</div><small>Configure images, dates and descriptions in Product Content.</small>`);
 
@@ -5064,6 +4880,8 @@ document.addEventListener(
         |--------------------------------------------------------------------------
         */
 
+        const boundPreviewSelections = new WeakSet();
+
         function bindColumnSelection()
         {
             document
@@ -5072,6 +4890,8 @@ document.addEventListener(
                 )
                 .forEach(
                     function (element) {
+                        if (boundPreviewSelections.has(element)) return;
+                        boundPreviewSelections.add(element);
 
                         element.addEventListener(
                             'click',
@@ -5121,6 +4941,8 @@ document.addEventListener(
                 )
                 .forEach(
                     function (element) {
+                        if (boundPreviewSelections.has(element)) return;
+                        boundPreviewSelections.add(element);
 
                         element.addEventListener(
                             'click',
@@ -6261,16 +6083,48 @@ document.addEventListener(
                 case 'image_swatches':
                     container.innerHTML = `
                         <div class="form-row">
+                            <label class="col-sm-6">Images per row (desktop)
+                                <select class="form-control block-setting" data-key="swatch_columns">
+                                    <option value="0" ${Number(block.settings?.swatch_columns ?? 0) === 0 ? 'selected' : ''}>Automatic (use image width)</option>
+                                    ${[1,2,3,4,5,6,7,8].map(count => `<option value="${count}" ${Number(block.settings?.swatch_columns ?? 0) === count ? 'selected' : ''}>${count}</option>`).join('')}
+                                </select>
+                            </label>
+                            <label class="col-sm-6">Images per row (mobile)
+                                <select class="form-control block-setting" data-key="swatch_mobile_columns">
+                                    <option value="0" ${Number(block.settings?.swatch_mobile_columns ?? 0) === 0 ? 'selected' : ''}>Automatic / same as desktop</option>
+                                    ${[1,2,3,4].map(count => `<option value="${count}" ${Number(block.settings?.swatch_mobile_columns ?? 0) === count ? 'selected' : ''}>${count}</option>`).join('')}
+                                </select>
+                            </label>
+                        </div>
+                        <div class="form-row">
                             <label class="col-sm-6">Image width (px)
-                                <input type="number" min="48" max="240" class="form-control block-setting" data-key="swatch_width"
+                                <input type="number" min="48" max="600" class="form-control block-setting" data-key="swatch_width"
                                     value="${escapeHtml(block.settings?.swatch_width ?? 106)}">
                             </label>
                             <label class="col-sm-6">Gap (px)
                                 <input type="number" min="0" max="48" class="form-control block-setting" data-key="swatch_gap"
                                     value="${escapeHtml(block.settings?.swatch_gap ?? 10)}">
                             </label>
+                            <label class="col-sm-6">Label position
+                                <select class="form-control block-setting" data-key="swatch_label_position">
+                                    <option value="top" ${block.settings?.swatch_label_position === 'top' ? 'selected' : ''}>Above image</option>
+                                    <option value="bottom" ${block.settings?.swatch_label_position !== 'top' ? 'selected' : ''}>Below image</option>
+                                </select>
+                            </label>
+                            <label class="col-sm-6">Open image in modal
+                                <select class="form-control block-setting" data-key="swatch_open_modal">
+                                    <option value="1" ${block.settings?.swatch_open_modal === true || block.settings?.swatch_open_modal === 1 || block.settings?.swatch_open_modal === '1' ? 'selected' : ''}>Yes</option>
+                                    <option value="0" ${block.settings?.swatch_open_modal === true || block.settings?.swatch_open_modal === 1 || block.settings?.swatch_open_modal === '1' ? '' : 'selected'}>No</option>
+                                </select>
+                            </label>
                         </div>
-                        <p class="small text-muted mb-0">Upload and arrange samples in the Product Content Editor.</p>
+                        <label class="d-block"><input type="checkbox" class="block-setting" data-key="swatch_limit_column_width"
+                            ${[true, 1, '1'].includes(block.settings?.swatch_limit_column_width) ? 'checked' : ''}> Limit column width to image width</label>
+                        <label class="d-block">Zoom hint text
+                            <input type="text" maxlength="100" class="form-control block-setting" data-key="swatch_zoom_hint_text"
+                                value="${escapeHtml(block.settings?.swatch_zoom_hint_text ?? '')}">
+                        </label>
+                        <p class="small text-muted mb-0">Upload and arrange samples, labels and captions in the Product Content Editor.</p>
                     `;
                     break;
 
@@ -6291,7 +6145,7 @@ document.addEventListener(
                     container.innerHTML = `
 
                         <div class="alert alert-light border mb-0">
-                            Add, upload and edit the photos in the Custom Page Content Editor.
+                            Add photos and choose Grid or Carousel in the Content Editor.
                         </div>
 
                     `;
@@ -6554,6 +6408,10 @@ document.addEventListener(
                     <p>Select the Gallery, images and their order in Product Content.</p>`;
                     break;
 
+                case 'product_features':
+                    container.innerHTML = '<div class="alert alert-light border mb-0">Add features, upload images and choose the number color in <strong>Product Content Editor</strong>.</div>';
+                    break;
+
                 case 'usage_examples':
                     container.innerHTML = '<div class="alert alert-light border mb-0">Configure columns, images, dates and descriptions in <strong>Product Content Editor</strong>.</div>';
                     break;
@@ -6797,6 +6655,13 @@ document.addEventListener(
                                         value
                                         === '1';
 
+                                }
+
+                                if (field.dataset.key === 'swatch_open_modal') {
+                                    value = value === '1';
+                                }
+                                if (field.dataset.key === 'swatch_limit_column_width') {
+                                    value = field.checked;
                                 }
 
 
@@ -7895,123 +7760,12 @@ document.addEventListener(
         }
 
 
-        function getBlockName(
-            type
-        )
+        const componentLabels = @json(array_map(static fn (array $component) => $component['label'], $componentCatalog));
+
+        function getBlockName(type)
         {
-            const names = {
-
-                heading:
-                    'Heading',
-
-                head_section:
-                    'Head Section',
-
-                head_sub_section:
-                    'Head Sub Section',
-
-                rich_text:
-                    'Text',
-
-                image:
-                    'Image',
-                image_detail_pair:
-                    'Image Detail Pair',
-                image_swatches:
-                    'Image Swatches',
-
-                step_information:
-                    'Step Information',
-
-                multi_photo:
-                    'Multi Photo',
-
-                youtube:
-                    'YouTube',
-
-                related_blogs:
-                    'Related Blogs',
-
-                guide_main:
-                    'Guide Main',
-
-                button:
-                    'Button',
-
-                /*
-                 * NEW
-                 */
-                text_link:
-                    'Text Link',
-
-                /*
-                 * NEW
-                 */
-                custom_table:
-                    'Custom Table',
-
-                info_card:
-                    'Info Card',
-
-                accordion:
-                    'Accordion',
-
-                option_card_grid:
-                    'OptionCardGrid',
-
-                product_header:
-                    'Product Header',
-
-                product_gallery:
-                    'Product Gallery',
-
-                product_details:
-                    'Product Details',
-
-                faq:
-                    'Product FAQ',
-
-                review:
-                    'Product Review',
-
-                template_button:
-                    'Template Button',
-
-                usage_examples: 'Usage Examples',
-                product_catalog: 'Product Catalog',
-                custom_faq: 'Custom FAQ',
-                x_posts: 'X Posts',
-                product_anatomy: 'Product Anatomy',
-                gallery_showcase: 'Gallery Showcase',
-                attachment_gallery: 'Attachment Gallery',
-                price_matrix: 'Price Matrix',
-
-                price_accordion:
-                    'Price',
-
-                shipping_schedule:
-                    'Shipping Schedule',
-
-                production_schedule:
-                    'Production Schedule',
-
-                divider:
-                    'Divider',
-
-                spacer:
-                    'Spacer',
-
-            };
-
-
-            return (
-                names[
-                    type
-                ]
-                ?? type
-            );
+            return componentLabels[type] ?? type;
         }
-
 
         function generateRowId()
         {
@@ -8156,7 +7910,7 @@ document.addEventListener(
         |--------------------------------------------------------------------------
         */
 
-        bindComponentPaletteDrag();
+        bindBuilderPaletteDrag();
         bindProductLayoutPreview();
 
         window.ComponentPalettePreview.init({

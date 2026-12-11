@@ -4,10 +4,12 @@ namespace Tests\Feature\Admin;
 
 use App\Http\Controllers\Storefront\ProductController;
 use App\Models\Admin;
+use App\Models\FaqDetail;
 use App\Models\Product;
 use App\Models\ProductLayout;
 use App\Support\CustomFaqContent;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Mockery;
@@ -15,6 +17,32 @@ use Tests\TestCase;
 
 class CustomFaqTest extends TestCase
 {
+    public function test_admin_writes_legacy_faq_group_and_question_with_separate_ids(): void
+    {
+        DB::table('faq_category')->insert(['id' => 1, 'category_name' => 'Products', 'url' => 'product.php']);
+        $this->actingAs(new Admin(['email' => 'qa@example.test']), 'admin');
+        $group = $this->postJson('/api/v1/admin/faqs', [
+            'entry_type' => 'product', 'category' => 'product', 'material' => 'rubber',
+            'question_name' => 'Rubber FAQ', 'is_active' => true,
+        ])->assertCreated()->json('data');
+        $question = [
+            'entry_type' => 'faq', 'category' => 'product', 'product_id' => $group['id'],
+            'question' => 'What is the minimum?', 'answer' => '<p>100 units</p>', 'is_active' => true,
+        ];
+        $detail = $this->postJson('/api/v1/admin/faqs', $question)
+            ->assertCreated()->assertJsonPath('data.product_id', $group['id'])->json('data');
+
+        $this->assertSame('detail-'.$group['id'], $detail['id']);
+        $this->assertDatabaseHas('faq_details', ['faq_id' => $group['id'], 'question' => $question['question']]);
+        $this->getJson('/api/v1/admin/faqs/'.$group['id'])->assertOk()->assertJsonPath('data.entry_type', 'product');
+        $this->getJson('/api/v1/admin/faqs/'.$detail['id'])->assertOk()->assertJsonPath('data.entry_type', 'faq');
+        $this->deleteJson('/api/v1/admin/faqs/'.$group['id'])->assertUnprocessable();
+        $this->putJson('/api/v1/admin/faqs/'.$detail['id'], array_replace($question, ['is_active' => false]))->assertOk();
+        $this->assertFalse(FaqDetail::visible()->exists());
+        $this->deleteJson('/api/v1/admin/faqs/'.$detail['id'])->assertOk();
+        $this->deleteJson('/api/v1/admin/faqs/'.$group['id'])->assertOk();
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -43,15 +71,7 @@ class CustomFaqTest extends TestCase
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('faqs', function (Blueprint $table): void {
-            $table->id();
-            $table->string('material')->nullable();
-            $table->string('question_name')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('category')->nullable();
-            $table->string('entry_type')->nullable();
-            $table->integer('sort_order')->default(0);
-        });
+        $this->createLegacyFaqTables();
     }
 
     private function data(): array

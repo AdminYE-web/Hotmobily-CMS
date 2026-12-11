@@ -64,6 +64,7 @@ class AttachmentGalleryContent
             'items.*.title' => ['nullable', 'string', 'max:255'],
             'items.*.alt' => ['nullable', 'string', 'max:500'],
             'items.*.price' => ['nullable', 'string', 'max:100'],
+            'items.*.secondary_price' => ['nullable', 'string', 'max:100'],
             'items.*.description' => ['nullable', 'string', 'max:5000'],
             'items.*.image_url' => ['required', 'string', 'max:2048', $safeUrl],
             'items.*.zoom_url' => ['nullable', 'string', 'max:2048', $safeUrl],
@@ -83,6 +84,10 @@ class AttachmentGalleryContent
             $row = ['id' => $item['id']];
             foreach (['title', 'alt', 'price', 'description', 'image_url', 'zoom_url'] as $field) $row[$field] = trim($item[$field] ?? '');
             $row['price'] = self::formatPrice($row['price']);
+            $secondaryPrice = trim($item['secondary_price'] ?? '');
+            if ($secondaryPrice !== '') {
+                $row['secondary_price'] = self::formatPrice($secondaryPrice);
+            }
             return $row;
         }, $data['items']));
 

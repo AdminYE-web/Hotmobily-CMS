@@ -84,6 +84,12 @@
             <div class="form-group pc-editor-description"><label for="pc-${esc(id)}-description">Description</label><textarea id="pc-${esc(id)}-description" class="form-control" data-pc-meta="description" rows="5" maxlength="50000">${esc(data.description)}</textarea></div>
             <div class="row">${select('columns','Columns (desktop)',[2,3,4])}${select('mobile_columns','Columns (mobile)',[1,2])}
                 <div class="col-md-4 form-group"><label>Default category</label><select class="form-control" data-pc-meta="default_category">${defaultOptions(data)}</select></div>
+                <div class="col-md-4 form-group"><label for="pc-${esc(id)}-appearance">Appearance</label>
+                    <select id="pc-${esc(id)}-appearance" class="form-control" data-pc-meta="appearance">
+                        <option value="catalog">Catalog</option>
+                        <option value="option_cards" ${data.appearance==='option_cards'?'selected':''}>Option cards</option>
+                    </select>
+                </div>
             </div>
             <h5 class="mt-3">Filter categories</h5><p class="small text-muted">Drag ☰ or use the arrows to reorder categories and product cards.</p>
             <div class="pc-editor-categories">${data.categories.map((category,index)=>`<div class="pc-editor-category" data-pc-category-id="${esc(category.id)}"><button type="button" class="btn btn-sm btn-outline-secondary pc-category-handle" aria-label="Drag to reorder category">☰</button><input class="form-control form-control-sm" data-pc-category-name value="${esc(category.name)}" maxlength="100" aria-label="Category name">${moves('category',index,data.categories.length)}<button type="button" class="btn btn-sm btn-outline-danger" data-pc-category-action="remove">Remove</button></div>`).join('')}</div>

@@ -43,15 +43,7 @@ class AttachmentGalleryTest extends TestCase
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('faqs', function (Blueprint $table): void {
-            $table->id();
-            $table->string('material')->nullable();
-            $table->string('question_name')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('category')->nullable();
-            $table->string('entry_type')->nullable();
-            $table->integer('sort_order')->default(0);
-        });
+        $this->createLegacyFaqTables();
     }
 
     private function gallery(): array
@@ -59,7 +51,7 @@ class AttachmentGalleryTest extends TestCase
         return array_replace(AttachmentGalleryContent::defaults(), [
             'description' => '<p><strong>Gallery introduction</strong></p><script>alert(1)</script>',
             'items' => [
-                ['id' => 'chain', 'title' => 'Chain', 'image_url' => '/qa/chain.svg', 'zoom_url' => '/qa/chain-large.svg', 'price' => '+11円', 'alt' => 'Silver chain', 'description' => "Chain details\nSecond line"],
+                ['id' => 'chain', 'title' => 'Chain', 'image_url' => '/qa/chain.svg', 'zoom_url' => '/qa/chain-large.svg', 'price' => '+10円 （税抜）', 'secondary_price' => '+11円 （税込）', 'alt' => 'Silver chain', 'description' => "Chain details\nSecond line"],
                 ['id' => 'strap', 'title' => 'Strap', 'image_url' => '/qa/strap.svg', 'zoom_url' => '', 'price' => '+0円', 'alt' => 'Black strap', 'description' => 'Strap details'],
             ],
         ]);
@@ -154,7 +146,8 @@ class AttachmentGalleryTest extends TestCase
         $this->assertStringContainsString('data-image-modal-src="/qa/chain-large.svg"', $html);
         $this->assertStringContainsString('data-image-modal-src="/qa/strap.svg"', $html);
         $this->assertStringContainsString('alt="Silver chain"', $html);
-        $this->assertStringContainsString('+11円', $html);
+        $this->assertStringContainsString('<div class="ag-price">+10円 （税抜）</div>', $html);
+        $this->assertStringContainsString('<div class="ag-secondary-price">+11円 （税込）</div>', $html);
         preg_match_all('/data-image-modal-group="(ag-[^"]+)"/', $html, $groups);
         $this->assertCount(2, array_unique($groups[1]));
         $this->assertStringContainsString('/js/attachment-gallery.js', $html);

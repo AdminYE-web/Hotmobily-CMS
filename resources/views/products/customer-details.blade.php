@@ -1,6 +1,7 @@
 @extends('layouts.product')
 
 @php
+    $cartCheckout = isset($cartItems);
     $customer = is_array($orderPayload['customer'] ?? null) ? $orderPayload['customer'] : [];
     $addressMethod = old('customer.address_method', $customer['address_method'] ?? '');
     $customerType = old('customer.cstKBN', $customer['cstKBN'] ?? 'Corp');
@@ -23,7 +24,7 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>お客様情報入力 - {{ $product->name }}</title>
     <meta name="robots" content="noindex,nofollow">
-    <link rel="canonical" href="{{ route('products.customer', ['productPath' => $product->slug]) }}">
+    <link rel="canonical" href="{{ $cartCheckout ? route('cart.customer') : route('products.customer', ['productPath' => $product->slug]) }}">
     @include('partials.legacy-head-products')
     <link rel="stylesheet" href="/css/order_2nd.css?v=1.01" type="text/css">
     <link rel="stylesheet" href="/products/css/box-shadow.css" type="text/css">
@@ -807,6 +808,17 @@
 
 @section('content')
     <main class="customer-details-page tableAllOrder">
+        @if ($cartCheckout)
+            <h2>お客様情報入力</h2>
+            @if (session('error') || $errors->any())
+                <div class="customer-alert red" role="alert">
+                    {{ session('error') }}
+                    @foreach ($errors->all() as $error)
+                        <p>{{ $error }}</p>
+                    @endforeach
+                </div>
+            @endif
+        @endif
         @if (session('customer_details_saved'))
             <div class="customer-alert customer-alert--saved" role="status">
                 {{ session('customer_details_saved') }}
@@ -814,13 +826,14 @@
         @endif
 
         <form
-            action="{{ route('products.customer.submit', ['productPath' => $product->slug]) }}"
+            action="{{ $cartCheckout ? route('cart.save-customer') : route('products.customer.submit', ['productPath' => $product->slug]) }}"
             method="post"
             id="customer-details-form"
             enctype="multipart/form-data"
         >
             @csrf
 
+            @unless ($cartCheckout)
             <h3 class="customer-section-title red">入稿ファイル（データをお待ちでないお客様は後日送付可。複数ファイル入稿可。）</h3>
             <div class="customer-alert legacy-red-notice">
                 <span>※一つのデザインにつき一注文となります。</span><br>
@@ -866,6 +879,7 @@
                 ※入稿データは別途メールでお送り頂いても構いません。
             </div>
 
+            @endunless
             <h3 class="customer-section-title red">お客様情報・配送先情報</h3>
             <div class="customer-alert legacy-red-notice">
                 <span>※メールアドレスと電話番号が間違っており、ご連絡がとれない状況が多発しております。</span><br>
@@ -1201,8 +1215,8 @@
 
             <div class="flex-item textOrderCenter">
                 <div class="flex-container btn-container">
-                    <a class="btn btn-back" href="{{ route('products.show', ['productPath' => $product->slug]) }}">戻る</a>
-                    <button type="submit" class="btn btn-next">最終確認へ</button>
+                    <a class="btn btn-back" href="{{ $cartCheckout ? route('cart.index') : route('products.show', ['productPath' => $product->slug]) }}">戻る</a>
+                    <button type="submit" class="btn btn-next" @disabled($cartCheckout && $cartItems->contains(fn ($item) => $item->error !== null))>最終確認へ</button>
                 </div>
             </div>
             <br>

@@ -384,6 +384,7 @@
                         type="text"
                         id="faq-material"
                         class="form-control"
+                        maxlength="50"
                         placeholder="Example: rubber, acrylic"
                     >
 
@@ -409,7 +410,7 @@
                         type="text"
                         id="faq-question-name"
                         class="form-control"
-                        maxlength="500"
+                        maxlength="100"
                         placeholder="Name shown on Product FAQ page"
                     >
 
@@ -428,7 +429,6 @@
 
                     <label>
                         Product Link
-                        <span class="text-danger">*</span>
                     </label>
 
                     <input
@@ -454,7 +454,6 @@
 
                     <label>
                         Product Link Text
-                        <span class="text-danger">*</span>
                     </label>
 
                     <input
@@ -2016,7 +2015,9 @@ document.addEventListener('DOMContentLoaded', function () {
                                     'faq-product-id'
                                 )
                                 .value
-                            : null,
+                            : (currentEntryType === 'faq' && findProduct(activeProductId)?.category === category
+                                ? activeProductId
+                                : null),
 
                     material:
                         isProductMetaEntry
@@ -2139,35 +2140,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     return;
                 }
 
-
-                if (
-                    currentEntryType ===
-                    'product' &&
-                    category === 'product' &&
-                    !payload.product_link
-                ) {
-
-                    showFormError(
-                        'Product Link is required for Product.'
-                    );
-
-                    return;
-                }
-
-
-                if (
-                    currentEntryType ===
-                    'product' &&
-                    category === 'product' &&
-                    !payload.product_link_text
-                ) {
-
-                    showFormError(
-                        'Product Link Text is required for Product.'
-                    );
-
-                    return;
-                }
 
 
                 if (

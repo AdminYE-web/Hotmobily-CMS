@@ -46,7 +46,7 @@ class ProductPriceRuleController extends Controller
         return view('admin.product-price-rules.index', [
             'rules' => $rules,
             'filters' => $filters,
-            'productOptions' => Product::query()->orderBy('name')->get(['id', 'name']),
+            'productOptions' => Product::query()->orderBy('name')->get(['id', 'name', 'product_code', 'slug']),
         ]);
     }
 
@@ -67,8 +67,7 @@ class ProductPriceRuleController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validatedData($request);
-        $product = $this->productWithOptions($data['product_id']);
-        $this->validateProductOptions($data, $product);
+        $this->validateRuleDetails($data);
 
         $rule = DB::transaction(function () use ($data): ProductPriceRule {
             return $this->persistRule(new ProductPriceRule(), $data);
@@ -101,8 +100,7 @@ class ProductPriceRuleController extends Controller
     public function update(Request $request, ProductPriceRule $productPriceRule): RedirectResponse
     {
         $data = $this->validatedData($request);
-        $product = $this->productWithOptions($data['product_id']);
-        $this->validateProductOptions($data, $product);
+        $this->validateRuleDetails($data);
 
         DB::transaction(function () use ($data, $productPriceRule): void {
             $this->persistRule($productPriceRule, $data);
@@ -179,14 +177,19 @@ class ProductPriceRuleController extends Controller
     /** @return array<string, mixed> */
     private function validatedData(Request $request): array
     {
+        $request->mergeIfMissing(['applies_to' => 'selected_options']);
+
         return $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
             'rule_name' => ['required', 'string', 'max:255'],
-            'condition_product_option_ids' => ['required', 'array', 'min:1'],
+            'applies_to' => ['required', 'in:all_options,selected_options'],
+            'condition_product_option_ids' => ['exclude_unless:applies_to,selected_options', 'required', 'array', 'min:1'],
             'condition_product_option_ids.*' => ['integer', 'distinct', 'exists:product_options,id'],
             'tax_rate' => ['required', 'numeric', 'min:0', 'max:100'],
             'tiers' => ['required', 'array', 'min:1'],
             'tiers.*.quantity' => ['required', 'integer', 'min:1', 'distinct'],
+            'tiers.*.price_type' => ['nullable', 'in:per_piece,fixed_total'],
+            'tiers.*.max_quantity' => ['exclude_unless:tiers.*.price_type,fixed_total', 'required', 'integer', 'max:2147483647', 'gte:tiers.*.quantity'],
             'tiers.*.unit_price' => ['required', 'numeric', 'min:0'],
             'tiers.*.unit_price_with_tax' => ['required', 'numeric', 'min:0'],
             'display_tier_index' => ['required', 'integer', 'min:0'],
@@ -194,33 +197,50 @@ class ProductPriceRuleController extends Controller
     }
 
     /** @param array<string, mixed> $data */
-    private function validateProductOptions(array $data, Product $product): void
+    private function validateRuleDetails(array $data): void
     {
-        $validOptionIds = $this->groupsForProduct($product)
-            ->pluck('options')
-            ->flatten(1)
-            ->pluck('id')
-            ->map(static fn ($id): int => (int) $id);
-        $conditionIds = collect($data['condition_product_option_ids'])
-            ->map(static fn ($id): int => (int) $id);
-        $displayTierIndex = (int) $data['display_tier_index'];
+        if ($data['applies_to'] === 'selected_options') {
+            $product = $this->productWithOptions($data['product_id']);
+            $validOptionIds = $this->groupsForProduct($product)->pluck('options')->flatten(1)->pluck('id');
 
-        if ($conditionIds->diff($validOptionIds)->isNotEmpty()) {
-            throw ValidationException::withMessages([
-                'condition_product_option_ids' => 'Every required option must belong to an active Option Group assigned to this product.',
-            ]);
+            if (collect($data['condition_product_option_ids'])->diff($validOptionIds)->isNotEmpty()) {
+                throw ValidationException::withMessages([
+                    'condition_product_option_ids' => 'Every required option must belong to an active Option Group assigned to this product.',
+                ]);
+            }
         }
 
-        if (! array_key_exists($displayTierIndex, $data['tiers'])) {
+        if (! array_key_exists((int) $data['display_tier_index'], $data['tiers'])) {
             throw ValidationException::withMessages([
                 'display_tier_index' => 'Choose a price tier to display.',
             ]);
+        }
+
+        $previousMax = 0;
+        foreach (collect($data['tiers'])->filter(static fn (array $tier): bool => isset($tier['max_quantity']))->sortBy('quantity') as $index => $tier) {
+            if ((int) $tier['quantity'] <= $previousMax) {
+                throw ValidationException::withMessages([
+                    "tiers.$index.max_quantity" => 'Fixed total quantity ranges must not overlap.',
+                ]);
+            }
+            $previousMax = (int) $tier['max_quantity'];
         }
     }
 
     /** @param array<string, mixed> $data */
     private function persistRule(ProductPriceRule $rule, array $data): ProductPriceRule
     {
+        // Serialize saves for a product so two requests cannot create a default rule at the same time.
+        Product::query()->lockForUpdate()->findOrFail($data['product_id']);
+        if ($data['applies_to'] === 'all_options' && ProductPriceRule::query()
+            ->where('product_id', $data['product_id'])
+            ->when($rule->exists, fn ($query) => $query->whereKeyNot($rule->getKey()))
+            ->doesntHave('conditions')->exists()) {
+            throw ValidationException::withMessages([
+                'applies_to' => 'This product already has an All options price rule. Edit that rule to change the default prices.',
+            ]);
+        }
+
         $rule->fill([
             'product_id' => $data['product_id'],
             'rule_name' => $data['rule_name'],
@@ -228,7 +248,7 @@ class ProductPriceRuleController extends Controller
         ])->save();
 
         $rule->conditions()->delete();
-        foreach ($data['condition_product_option_ids'] as $optionId) {
+        foreach ($data['condition_product_option_ids'] ?? [] as $optionId) {
             $rule->conditions()->create(['product_option_id' => $optionId]);
         }
 
@@ -237,6 +257,7 @@ class ProductPriceRuleController extends Controller
         foreach ($data['tiers'] as $index => $tier) {
             $rule->tiers()->create([
                 'quantity' => $tier['quantity'],
+                'max_quantity' => $tier['max_quantity'] ?? null,
                 'unit_price' => $tier['unit_price'],
                 'unit_price_with_tax' => floor((float) $tier['unit_price_with_tax']),
                 'is_display' => (int) $index === $displayTierIndex,

@@ -3,49 +3,34 @@
 @section('title', $summary->order_id.' | HMご注文')
 
 @section('content')
-    <div class="container-fluid table_php admin-order-detail-page">
+    <div @class(['container-fluid table_php admin-order-detail-page', 'admin-cart-detail' => isset($cartItems)])>
         <a href="{{ route('admin.orders.index') }}" class="admin-order-back">← BACK</a>
 
         <div class="row admin-order-detail-columns">
             <div class="col-lg-6 p-2 pl-lg-0">
-                <div class="card mb-2">
-                    <div class="card-body table-responsive p-2">
-                        <table class="table table-bordered mb-0 admin-order-detail-table">
-                            <tbody>
-                                <tr>
-                                    <td class="td-left">No.</td>
-                                    <td class="td-right">{{ $summary->order_id }}</td>
-                                </tr>
-                                @php
-                                    $strapType = $legacyLines->first()?->itemtype ?: ($summary->product ?: '-');
-                                @endphp
-                                <tr>
-                                    <td class="td-left">ストラップ紐の種類</td>
-                                    <td class="td-right">{{ $strapType }}</td>
-                                </tr>
-                                @foreach ($adminDetailSummaryRows as $row)
+                @if (isset($cartItems))
+                    @foreach ($cartItems as $item)
+                        @include('admin.orders.partials.order-item', $item + ['cartLineNumber' => $loop->iteration, 'cartOrderId' => $summary->order_id])
+                    @endforeach
+                    <div class="card mb-2" aria-label="Cart totals">
+                        <div class="card-body table-responsive p-2">
+                            <table class="table table-bordered mb-0 admin-order-detail-table admin-cart-totals">
+                                <tbody>
                                     <tr>
-                                        <td class="td-left">{{ $row['label'] ?? '-' }}</td>
-                                        <td class="td-right">{{ $row['value'] ?? '-' }}</td>
+                                        <th scope="row">Shipping Price</th>
+                                        <td>{{ number_format($summary->shipping) }}</td>
                                     </tr>
-                                @endforeach
-
-                                @foreach ($adminDetailPriceRows as $row)
-                                    @php
-                                        $priceValue = trim((string) ($row['value'] ?? ''));
-                                        $priceAmount = $row['amount'] ?? null;
-                                    @endphp
                                     <tr>
-                                        <td class="td-left">{{ $row['label'] ?? '-' }}</td>
-                                        <td class="td-right text-right">
-                                            {{ $priceValue !== '' ? $priceValue : (is_numeric($priceAmount) ? number_format((float) $priceAmount) : '-') }}
-                                        </td>
+                                        <th scope="row">Total Price</th>
+                                        <td>{{ number_format($summary->price) }}</td>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                </div>
+                @else
+                    @include('admin.orders.partials.order-item')
+                @endif
 
                 <div class="card mb-2">
                     <div class="card-header text-center">ご注文内容詳細</div>
@@ -67,8 +52,10 @@
                                         'contact_detail_2' => 'ご連絡事項',
                                         'payment' => 'お支払い情報',
                                         'customer_type' => 'お客様区分',
+                                        'cstKBN' => 'お客様区分',
                                         'company' => '法人名',
                                         'company_furigana' => '法人名（フリガナ）',
+                                        'company_kana' => '法人名（フリガナ）',
                                         'department' => 'お客様部署名',
                                         'postal_code' => '郵便番号',
                                         'prefecture' => '都道府県',
@@ -76,9 +63,20 @@
                                         'address_street' => '番地、建物名、部屋番号',
                                         'showcase' => '製品の本WEBサイトへの掲載',
                                         'delivery_destination' => '商品送付先',
+                                        'delivery_type' => '商品送付先',
+                                        'delivery_name' => '配送先名称',
+                                        'delivery_postal_code' => '配送先郵便番号',
+                                        'delivery_prefecture' => '配送先都道府県',
+                                        'delivery_address' => '配送先住所',
+                                        'delivery_address_street' => '配送先番地・建物名',
+                                        'delivery_tel' => '配送先電話番号',
                                     ];
+                                    $customerData = $orderSubmission?->customer_data ?? [];
+                                    if (isset($cartItems)) {
+                                        $customerData = array_replace(array_intersect_key($customerLabels, $customerData), $customerData);
+                                    }
                                 @endphp
-                                @foreach (($orderSubmission?->customer_data ?? []) as $key => $value)
+                                @foreach ($customerData as $key => $value)
                                     @if ($key !== 'email' && is_scalar($value) && filled($value))
                                         <tr>
                                             <td class="td-left">{{ $customerLabels[$key] ?? $key }}</td>
@@ -108,7 +106,7 @@
                                     <tr><td class="td-left">代表者名</td><td class="td-right">{{ $eventData->event_representative_name ?? '-' }}</td></tr>
                                     <tr><td class="td-left">当日連絡先の電話番号</td><td class="td-right">{{ $eventData->event_phone ?? '-' }}</td></tr>
                                 @endif
-                                @if ($orderSubmission?->customer_files)
+                                @if (!isset($cartItems) && $orderSubmission?->customer_files)
                                     <tr>
                                         <td class="td-left">Uploaded files</td>
                                         <td class="td-right">
@@ -125,69 +123,29 @@
             </div>
 
             <div class="col-lg-6 p-2 pr-lg-0">
-                <div class="card mb-2">
-                    <div class="card-header text-center">Order Management</div>
-                    <div class="card-body table-responsive p-2">
-                        <table class="table table-bordered mb-0 admin-order-detail-table">
-                            <tbody>
-                                <tr>
-                                    <td class="td-left">Design Data</td>
-                                    <td class="td-right">
-                                        @if ($designRequest)
-                                            Registered ({{ $designRequest->id ?? '-' }})
-                                        @else
-                                            <span class="text-muted">Not registered</span>
-                                        @endif
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                @if (isset($cartItems))
+                    @if ($cartItems->count() > 1)
+                        <ul class="nav nav-tabs mb-2" role="tablist" aria-label="Order items">
+                            @foreach ($cartItems as $item)
+                                <li class="nav-item">
+                                    <a @class(['nav-link', 'active' => $loop->first]) id="cart-management-tab-{{ $loop->iteration }}"
+                                        data-toggle="tab" href="#cart-management-{{ $loop->iteration }}" role="tab"
+                                        aria-controls="cart-management-{{ $loop->iteration }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}">Item {{ $loop->iteration }}</a>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                    <div class="tab-content">
+                        @foreach ($cartItems as $item)
+                            <div @class(['tab-pane', 'active' => $loop->first]) id="cart-management-{{ $loop->iteration }}"
+                                @if ($cartItems->count() > 1) role="tabpanel" aria-labelledby="cart-management-tab-{{ $loop->iteration }}" @endif>
+                                @include('admin.orders.partials.management', $item)
+                            </div>
+                        @endforeach
                     </div>
-                </div>
-
-                <div class="card mb-2">
-                    <div class="card-header text-center">Design Data information</div>
-                    <div class="card-body table-responsive p-2">
-                        <table class="table table-bordered mb-0 admin-order-detail-table">
-                            <tbody>
-                                @if ($designRequest || $designMaking)
-                                    <tr><td class="td-left">Coordinator</td><td class="td-right">{{ $designMaking->co_name ?? $designRequest->co_name ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">Designer</td><td class="td-right">{{ $designMaking->designer_name ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">Status</td><td class="td-right">{{ $designRequest->status ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">カスタマーデザインです</td><td class="td-right">{{ $designMaking->cd_files ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">Designs uploaded</td><td class="td-right">{{ $designMaking->cd_files_uploaded ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">入稿データからの変更点</td><td class="td-right">{{ $designMaking->cd_files_details ?? '-' }}</td></tr>
-                                @else
-                                    <tr><td class="td-left">Status</td><td class="td-right"><span class="text-muted">Not registered</span></td></tr>
-                                @endif
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <div class="card mb-2">
-                    <div class="card-header text-center">Production Management</div>
-                    <div class="card-body table-responsive p-2">
-                        <table class="table table-bordered mb-0 admin-order-detail-table">
-                            <tbody>
-                                @if ($productionRequest)
-                                    <tr><td class="td-left">Reference ID[order id]</td><td class="td-right">{{ $productionRequest->ref_id ?? $summary->order_id }}</td></tr>
-                                    <tr><td class="td-left">PO Type</td><td class="td-right">{{ $productionRequest->po_type ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">Product Name</td><td class="td-right">{{ $productionRequest->prd_type ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">青海着希望納期</td><td class="td-right">{{ $productionRequest->shipping_date ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">顧客着希望納期</td><td class="td-right">{{ $productionRequest->customer_delivery_date ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">対象図面番号・PO番号</td><td class="td-right">{{ $productionRequest->po_data ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">Remarks</td><td class="td-right">{{ $productionRequest->remark ?? '-' }}</td></tr>
-                                    <tr><td class="td-left">変更点</td><td class="td-right">{{ $productionRequest->changed_details ?? '-' }}</td></tr>
-                                @else
-                                    <tr><td class="td-left">Status</td><td class="td-right"><span class="text-muted">Not registered</span></td></tr>
-                                    <tr><td class="td-left">Order status</td><td class="td-right">{{ $summary->status ?: 'legacy' }}</td></tr>
-                                    <tr><td class="td-left">Total Price</td><td class="td-right">{{ number_format((float) ($summary->price ?? 0), 0) }}</td></tr>
-                                @endif
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                @else
+                    @include('admin.orders.partials.management')
+                @endif
             </div>
         </div>
     </div>
@@ -211,6 +169,14 @@
         .admin-order-detail-table .td-right { width: 70%; }
         .admin-order-detail-danger { color: red !important; }
         .admin-order-detail-page .card-header { font-weight: 600; }
+        .admin-order-detail-page.admin-cart-detail { width: auto; }
+        .admin-cart-detail .admin-order-back { color: #e74958; }
+        .admin-cart-detail .admin-order-detail-table { box-shadow: none; }
+        .admin-cart-detail .admin-order-detail-table td,
+        .admin-cart-detail .admin-order-detail-table th { padding: .65rem .75rem; border-top-color: #596272; border-bottom-color: #596272; }
+        .admin-cart-detail .admin-cart-totals th,
+        .admin-cart-detail .admin-cart-totals td { background: #ef416c; color: #fff; font-weight: 600; }
+        .admin-cart-detail .admin-cart-totals th { width: 30%; }
 
         @media (max-width: 991.98px) {
             .admin-order-detail-columns { margin-right: 0; margin-left: 0; }

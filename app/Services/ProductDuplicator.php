@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Faq;
 use App\Models\HomeProductCard;
 use App\Models\OptionPriceRule;
 use App\Models\Product;
@@ -75,7 +74,6 @@ class ProductDuplicator
                 ProductPdfSummaryCustomRow::class,
                 ProductConfirmSummaryCustomRow::class,
                 ProductCompleteSummaryCustomRow::class,
-                Faq::class,
                 ProductSideMenuItem::class,
                 HomeProductCard::class,
             ] as $model) {

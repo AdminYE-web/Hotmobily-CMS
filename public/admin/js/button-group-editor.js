@@ -5,12 +5,15 @@
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const uid = () => 'button-'+Array.from(crypto.getRandomValues(new Uint32Array(3)), n=>n.toString(36)).join('-');
     const accepted = '.pdf,.zip,.rar,.7z,.ai,.psd,.eps,.svg,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif';
+    const buttonPresets = window.ComponentPresets.create('button-group', 'Button', 'Presets include button order, appearance, icons, links, download files and responsive settings.', true);
     function item(state, style='solid') {
         return {...clone(state.appearances[style]),id:uid(),text:'',url:'',target:'_self',link_mode:'link',icon:'none',icon_image_url:'',file_path:'',file_name:'',file_size:0};
     }
     function pull(root) {
         const state=states.get(root.dataset.blockId),data=state.data;
-        root.querySelectorAll('[data-bge-meta]').forEach(input=>data[input.dataset.bgeMeta]=Number(input.value));
+        root.querySelectorAll('[data-bge-meta]').forEach(input=>{
+            data[input.dataset.bgeMeta] = input.dataset.bgeMeta === 'alignment' ? input.value : Number(input.value);
+        });
         data.items=[...root.querySelectorAll('[data-bge-item]')].map(row=>{
             const value={id:row.dataset.bgeItem};
             row.querySelectorAll('[data-bge-field]').forEach(input=>{
@@ -23,10 +26,147 @@
     function iconHtml(state,button) {
         return button.icon==='upload' ? button.icon_image_url ? '<img src="'+esc(button.icon_image_url)+'" alt="">' : '' : state.icons[button.icon]?.svg||'';
     }
+    function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, Math.round(value)));
+    }
+    function updateMeasurements(root, activeButton = null) {
+        const stage = root.querySelector('[data-bge-stage]');
+        const group = stage.querySelector('.store-button-group');
+        const output = root.querySelector('[data-bge-size]');
+        if (!group) {
+            output.textContent = '';
+            return;
+        }
+        const percent = group.style.getPropertyValue(stage.dataset.device === 'mobile' ? '--bg-mobile-width' : '--bg-desktop-width');
+        const width = Math.round(group.getBoundingClientRect().width);
+        const height = activeButton ? Math.round(activeButton.getBoundingClientRect().height) : null;
+        output.textContent = [percent, width ? width + ' px wide' : '', height ? height + ' px high' : ''].filter(Boolean).join(' · ');
+    }
+    function previewHandle(edge, label, id = '') {
+        return `<button type="button" class="bge-resize bge-resize--${edge}" data-bge-resize="${edge}" data-bge-resize-item="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}"></button>`;
+    }
+    function previewMarkup(state, data, interactive = false) {
+        const css = (key, value) => `--bg-${key}:${esc(value)};`;
+        if (!data.items.length) {
+            return '<p class="small text-muted mb-0">Add a button to see the preview.</p>';
+        }
+        const groupStyle = css('columns', data.columns) + css('mobile-columns', data.mobile_columns)
+            + css('gap', data.gap + 'px') + css('desktop-width', clamp(data.desktop_width || 100, 10, 100) + '%')
+            + css('mobile-width', clamp(data.mobile_width || 100, 10, 100) + '%');
+        const items = data.items.map((button, index) => {
+            const icon = iconHtml(state, button);
+            const style = css('background', button.background_color) + css('color', button.text_color)
+                + css('icon-color', button.icon_color) + css('icon-size', button.icon_size + 'px')
+                + css('border', button.border_color) + css('radius', button.border_radius + 'px')
+                + css('font', button.font_size + 'px') + css('padding-x', button.padding_x + 'px')
+                + css('padding-y', button.padding_y + 'px') + css('height', button.min_height + 'px')
+                + css('shadow', button.shadow ? '0 3px 10px #0003' : 'none');
+            return `<span class="store-group-button store-group-button--${esc(button.style)}" style="${style}">
+                ${icon ? `<span class="bg-icon">${icon}</span>` : ''}
+                <span class="bg-label${button.underline ? ' bg-label--underline' : ''}">${esc(button.text || 'Button text')}</span>
+                ${interactive ? previewHandle('bottom', `Resize button ${index + 1} height`, button.id) : ''}
+            </span>`;
+        }).join('');
+        return `<div class="store-button-group store-button-group--${esc(data.alignment)}" style="${groupStyle}">
+            ${items}
+            ${interactive && data.alignment !== 'left' ? previewHandle('left', 'Resize group width from the left') : ''}
+            ${interactive && data.alignment !== 'right' ? previewHandle('right', 'Resize group width from the right') : ''}
+        </div>`;
+    }
+
     function preview(root) {
-        const state=states.get(root.dataset.blockId),data=pull(root);
-        const css=(key,value)=>`--bg-${key}:${esc(value)};`;
-        root.querySelector('[data-bge-preview]').innerHTML=`<div class="store-button-group" style="--bg-columns:${data.columns};--bg-mobile-columns:${data.mobile_columns};--bg-gap:${data.gap}px">${data.items.map(button=>`<span class="store-group-button store-group-button--${esc(button.style)}" style="${css('background',button.background_color)}${css('color',button.text_color)}${css('icon-color',button.icon_color)}${css('icon-size',button.icon_size+'px')}${css('border',button.border_color)}${css('radius',button.border_radius+'px')}${css('font',button.font_size+'px')}${css('padding-x',button.padding_x+'px')}${css('padding-y',button.padding_y+'px')}${css('height',button.min_height+'px')}${css('shadow',button.shadow?'0 3px 10px #0003':'none')}">${iconHtml(state,button)?`<span class="bg-icon">${iconHtml(state,button)}</span>`:''}<span class="bg-label">${esc(button.text||'Button text')}</span></span>`).join('')}</div>`;
+        const state = states.get(root.dataset.blockId);
+        const stage = root.querySelector('[data-bge-stage]');
+        stage.dataset.device = state.device;
+        stage.innerHTML = previewMarkup(state, pull(root), true);
+        updateMeasurements(root);
+    }
+
+    function bindPreviewResize(root, state) {
+        const stage = root.querySelector('[data-bge-stage]');
+        state.resizeObserver = new ResizeObserver(() => {
+            if (root.isConnected && !drag) updateMeasurements(root);
+        });
+        state.resizeObserver.observe(stage);
+        let drag = null;
+
+        function getResize(handle) {
+            const edge = handle.dataset.bgeResize;
+            if (edge === 'bottom') {
+                const button = handle.closest('.store-group-button');
+                const row = [...root.querySelectorAll('[data-bge-item]')].find(item => item.dataset.bgeItem === handle.dataset.bgeResizeItem);
+                const height = row.querySelector('[data-bge-field="min_height"]');
+                const padding = row.querySelector('[data-bge-field="padding_y"]');
+                const contentHeight = Math.max(...Array.from(button.querySelectorAll('.bg-label, .bg-icon'), element => element.getBoundingClientRect().height));
+                const start = button.getBoundingClientRect().height;
+                return {
+                    axis: 'y',
+                    apply(delta) {
+                        const nextHeight = clamp(start + delta, 32, 300);
+                        const nextPadding = clamp(Math.floor((nextHeight - contentHeight - 2) / 2), 0, 80);
+                        height.value = nextHeight;
+                        padding.value = nextPadding;
+                        button.style.setProperty('--bg-height', nextHeight + 'px');
+                        button.style.setProperty('--bg-padding-y', nextPadding + 'px');
+                        updateMeasurements(root, button);
+                    },
+                };
+            }
+
+            const device = stage.dataset.device;
+            const width = root.querySelector(`[data-bge-meta="${device}_width"]`);
+            const group = handle.closest('.store-button-group');
+            const start = clamp(Number(width.value) || 100, 10, 100);
+            const baseWidth = stage.getBoundingClientRect().width;
+            const direction = edge === 'left' ? -1 : 1;
+            const multiplier = group.classList.contains('store-button-group--center') ? 2 : 1;
+            return {
+                axis: 'x',
+                apply(delta, keyboard = false) {
+                    const percent = keyboard ? delta : direction * delta * multiplier * 100 / baseWidth;
+                    const next = clamp(start + percent, 10, 100);
+                    width.value = next;
+                    group.style.setProperty(`--bg-${device}-width`, next + '%');
+                    updateMeasurements(root);
+                },
+            };
+        }
+
+        stage.addEventListener('pointerdown', event => {
+            const handle = event.target.closest('[data-bge-resize]');
+            if (!handle || event.button !== 0 || drag) return;
+            event.preventDefault();
+            handle.focus({preventScroll: true});
+            handle.setPointerCapture(event.pointerId);
+            drag = {pointerId: event.pointerId, x: event.clientX, y: event.clientY, resize: getResize(handle), moved: false};
+        });
+        stage.addEventListener('pointermove', event => {
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            const distance = drag.resize.axis === 'x' ? event.clientX - drag.x : event.clientY - drag.y;
+            if (distance || drag.moved) {
+                drag.moved = true;
+                drag.resize.apply(distance);
+            }
+        });
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+            stage.addEventListener(type, event => {
+                if (!drag || event.pointerId !== drag.pointerId) return;
+                const moved = drag.moved;
+                drag = null;
+                if (moved) notify(root);
+            });
+        }
+        stage.addEventListener('keydown', event => {
+            const handle = event.target.closest('[data-bge-resize]');
+            if (!handle) return;
+            const resize = getResize(handle);
+            const keys = resize.axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+            const direction = keys.indexOf(event.key);
+            if (direction < 0) return;
+            event.preventDefault();
+            resize.apply((direction ? 1 : -1) * (event.shiftKey ? 5 : 1), true);
+            notify(root);
+        });
     }
     function size(bytes) { return bytes ? ` (${(bytes/1024/1024).toFixed(2)} MB)` : ''; }
     function rows(root) {
@@ -47,7 +187,7 @@
                 ${['file_path','file_name','file_size'].map(key=>`<input type="hidden" data-bge-field="${key}" value="${esc(button[key])}">`).join('')}
                 <div class="row">${select('icon','Icon',Object.fromEntries(Object.entries(state.icons).map(([key,value])=>[key,value.label])))}${field('icon_size','Icon size (px)','number','min="12" max="120" step="1"')}<div class="col-12 form-group"><label>Icon preview</label><div class="bge-icon-preview" data-bge-icon-preview>${iconHtml(state,button)||'No icon'}</div></div></div>
                 <div class="form-group" data-bge-icon-upload ${button.icon==='upload'?'':'hidden'}><label for="${esc(prefix)}-icon-upload">Icon image</label><input id="${esc(prefix)}-icon-upload" type="file" class="form-control-file" data-bge-icon-file accept=".jpg,.jpeg,.png,.webp,.gif,.svg" ${iconUpload.busy?'disabled':''}><small class="d-block text-muted">PNG, JPG, WebP, GIF or SVG, up to 10 MB. Transparent PNG or SVG is recommended. Uploaded images keep their original colors.</small><img class="bge-uploaded-icon" data-bge-icon-image ${button.icon_image_url?'src="'+esc(button.icon_image_url)+'"':'hidden'} alt="Uploaded icon preview"><button type="button" class="btn btn-sm btn-outline-danger" data-bge-action="remove-icon" ${button.icon_image_url?'':'hidden'} ${iconUpload.busy?'disabled':''}>Remove icon image</button><div class="bge-status" data-bge-icon-status role="status" aria-live="polite">${esc(iconUpload.message||'')}</div></div><input type="hidden" data-bge-field="icon_image_url" value="${esc(button.icon_image_url)}">
-                <details><summary>Appearance settings</summary><p class="small text-muted">Selecting an Appearance preset resets these settings. Each button can have its own colors and size.</p><div class="row">${field('background_color','Background color','color')}${field('text_color','Text color','color')}${field('icon_color','Icon color','color')}${field('border_color','Border color','color')}${field('border_radius','Border radius (px)','number','min="0" max="999" step="1"')}${field('padding_x','Horizontal padding (px)','number','min="0" max="80" step="1"')}${field('padding_y','Vertical padding (px)','number','min="0" max="80" step="1"')}${field('min_height','Minimum height (px)','number','min="32" max="300" step="1"')}</div><label><input type="checkbox" data-bge-field="shadow" ${button.shadow?'checked':''}> Show shadow</label></details></div>`;
+                <details><summary>Appearance settings</summary><p class="small text-muted">Selecting an Appearance preset resets these settings. Each button can have its own colors and size.</p><div class="row">${field('background_color','Background color','color')}${field('text_color','Text color','color')}${field('icon_color','Icon color','color')}${field('border_color','Border color','color')}${field('border_radius','Border radius (px)','number','min="0" max="999" step="1"')}${field('padding_x','Horizontal padding (px)','number','min="0" max="80" step="1"')}${field('padding_y','Vertical padding (px)','number','min="0" max="80" step="1"')}${field('min_height','Minimum height (px)','number','min="32" max="300" step="1"')}</div><label class="mr-3"><input type="checkbox" data-bge-field="shadow" ${button.shadow?'checked':''}> Show shadow</label><label><input type="checkbox" data-bge-field="underline" ${button.underline?'checked':''}> Underline button text</label></details></div>`;
         }).join('');
         if(window.Sortable)state.sortable=new Sortable(list,{handle:'.bge-handle',draggable:'.bge-item',animation:150,forceFallback:true,fallbackOnBody:true,scroll:true,bubbleScroll:true,scrollSensitivity:80,scrollSpeed:14,onEnd:()=>{pull(root);rows(root);root.dispatchEvent(new Event('change',{bubbles:true}));}});
         preview(root);
@@ -55,8 +195,10 @@
     function notify(root) { root.dispatchEvent(new Event('change',{bubbles:true})); }
     window.ButtonGroupEditor={
         render(id,content,defaults,appearances,icons,isCms) {
-            states.get(id)?.sortable?.destroy();
-            const state={appearances:clone(appearances),icons,data:{...clone(defaults),...clone(content)},uploads:new Map()};
+            const previous = states.get(id);
+            previous?.sortable?.destroy();
+            previous?.resizeObserver?.disconnect();
+            const state={defaults:clone(defaults),appearances:clone(appearances),icons,data:{...clone(defaults),...clone(content)},uploads:new Map(),device:previous?.device ?? 'desktop'};
             if(!Array.isArray(content.items)){
                 const legacy=item(state);
                 Object.assign(legacy,{text:content.text||'',url:content.url||'',icon:isCms?'none':'cart'});
@@ -66,12 +208,57 @@
             }else state.data.items=content.items.map(button=>({...item(state,button.style==='card'?'card':'solid'),...clone(button)}));
             states.set(id,state);
             const options=(key,label,values)=>`<div class="col-md-4 form-group"><label>${label}</label><select class="form-control" data-bge-meta="${key}">${values.map(n=>`<option value="${n}" ${Number(state.data[key])===n?'selected':''}>${n}</option>`).join('')}</select></div>`;
-            return `<div class="button-group-editor" data-bge-editor data-block-id="${esc(id)}"><div class="row">${options('columns','Buttons per row (desktop)',[1,2,3,4])}${options('mobile_columns','Buttons per row (mobile)',[1,2])}<div class="col-md-4 form-group"><label>Gap (px)</label><input class="form-control" type="number" min="0" max="80" step="1" data-bge-meta="gap" value="${esc(state.data.gap)}"></div></div><div class="bge-preview" data-bge-preview></div><div class="bge-error" role="alert"></div><div data-bge-list></div><button type="button" class="btn btn-sm btn-outline-primary" data-bge-action="add">+ Add button</button></div>`;
+            const widthField = (device, label) => `<div class="col-md-4 form-group"><label for="${esc(id)}-bge-${device}">${label}</label><input id="${esc(id)}-bge-${device}" class="form-control" type="number" min="10" max="100" step="1" data-bge-meta="${device}_width" value="${esc(state.data[device + '_width'])}"></div>`;
+            return `<div class="button-group-editor" data-bge-editor data-block-id="${esc(id)}">
+                ${buttonPresets.panel()}
+                <div class="row">${options('columns','Buttons per row (desktop)',[1,2,3,4])}${options('mobile_columns','Buttons per row (mobile)',[1,2])}<div class="col-md-4 form-group"><label>Gap (px)</label><input class="form-control" type="number" min="0" max="80" step="1" data-bge-meta="gap" value="${esc(state.data.gap)}"></div></div>
+                <div class="row">${widthField('desktop', 'Group width (desktop %)')}${widthField('mobile', 'Group width (mobile %)')}
+                    <div class="col-md-4 form-group"><label for="${esc(id)}-bge-alignment">Group alignment</label><select id="${esc(id)}-bge-alignment" class="form-control" data-bge-meta="alignment">
+                        ${['left','center','right'].map(value => `<option value="${value}" ${state.data.alignment === value ? 'selected' : ''}>${value[0].toUpperCase() + value.slice(1)}</option>`).join('')}
+                    </select></div>
+                </div>
+                <div class="bge-preview">
+                    <div class="bge-preview-tools"><strong>Live preview</strong>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Preview device">
+                            ${['desktop','mobile'].map(device => `<button type="button" class="btn btn-outline-primary${state.device === device ? ' active' : ''}" data-bge-device="${device}" aria-pressed="${state.device === device}">${device === 'desktop' ? 'Desktop' : 'Mobile'}</button>`).join('')}
+                        </div>
+                        <span class="small text-muted" data-bge-size></span>
+                    </div>
+                    <small class="text-muted d-block">Drag the side handles to resize the group, or the bottom handle to resize a button. The arrow keys also work.</small>
+                    <div class="bge-preview-device" data-bge-stage></div>
+                </div>
+                <div class="bge-error" role="alert"></div><div data-bge-list></div><button type="button" class="btn btn-sm btn-outline-primary" data-bge-action="add">+ Add button</button>
+            </div>`;
         },
-        bind(apiBase,csrf,uploadImage) {
+        bind(apiBase,csrf,uploadImage,requestPreset) {
             document.querySelectorAll('[data-bge-editor]').forEach(root=>{
                 if(root.dataset.bgeBound)return;
+                const state = states.get(root.dataset.blockId);
                 root.dataset.bgeBound='1';rows(root);
+                bindPreviewResize(root, state);
+                buttonPresets.bind(root, requestPreset, {
+                    collect: () => clone(pull(root)),
+                    isCurrent: () => states.get(root.dataset.blockId) === state,
+                    isUploading: () => [...state.uploads.values()].some(upload => upload.busy),
+                    renderPreview: (target, content) => {
+                        const data = {...state.defaults, ...content};
+                        data.items = data.items.map(button => ({
+                            ...state.appearances[button.style === 'card' ? 'card' : 'solid'], ...button,
+                        }));
+                        target.innerHTML = `<div class="bge-preview-device" data-device="${state.device}">${previewMarkup(state, data)}</div>`;
+                    },
+                    replace: content => {
+                        state.data = {...clone(state.defaults), ...clone(content)};
+                        state.data.items = state.data.items.map(button => ({
+                            ...item(state, button.style === 'card' ? 'card' : 'solid'), ...button,
+                        }));
+                        state.uploads.clear();
+                        root.querySelectorAll('[data-bge-meta]').forEach(input => {
+                            input.value = state.data[input.dataset.bgeMeta];
+                        });
+                        rows(root);
+                    },
+                });
                 root.addEventListener('input',event=>{if(event.target.matches('[data-bge-meta],[data-bge-field]'))preview(root);});
                 root.addEventListener('change',event=>{
                     if(event.target.matches('[data-bge-field="style"]')){
@@ -87,8 +274,19 @@
                     if(event.target.matches('[data-bge-meta],[data-bge-field]'))preview(root);
                 });
                 root.addEventListener('click',event=>{
+                    const device = event.target.closest('[data-bge-device]')?.dataset.bgeDevice;
+                    if (device) {
+                        state.device = device;
+                        root.querySelectorAll('[data-bge-device]').forEach(button => {
+                            const selected = button.dataset.bgeDevice === device;
+                            button.classList.toggle('active', selected);
+                            button.setAttribute('aria-pressed', String(selected));
+                        });
+                        preview(root);
+                        return;
+                    }
                     const action=event.target.closest('[data-bge-action]')?.dataset.bgeAction;if(!action)return;
-                    const state=states.get(root.dataset.blockId),data=pull(root),id=event.target.closest('[data-bge-item]')?.dataset.bgeItem,index=data.items.findIndex(b=>b.id===id);
+                    const data=pull(root),id=event.target.closest('[data-bge-item]')?.dataset.bgeItem,index=data.items.findIndex(b=>b.id===id);
                     if(action==='add'||action==='duplicate'){
                         if(data.items.length>=50){root.querySelector('.bge-error').textContent='Maximum 50 buttons per group.';return;}
                         const value=action==='duplicate'?{...clone(data.items[index]),id:uid()}:item(state);
@@ -146,6 +344,9 @@
                 const state=states.get(root.dataset.blockId);
                 if([...state.uploads.values()].some(upload=>upload.busy))return 'Please wait for button file uploads to finish before saving.';
                 const data=pull(root);
+                if (![data.desktop_width, data.mobile_width].every(width => Number.isInteger(width) && width >= 10 && width <= 100)) {
+                    return 'Enter a group width between 10% and 100% for Desktop and Mobile.';
+                }
                 for(let i=0;i<data.items.length;i++){
                     const button=data.items[i];if(!button.text.trim())return `Enter text for button ${i+1}.`;
                     if(button.link_mode==='download'&&!button.file_path)return `Upload a file for button ${i+1} before saving.`;

@@ -349,6 +349,7 @@
 
                     $headerTextColor = strtolower(trim((string) ($content['text_color'] ?? '#000000')));
                     if (!preg_match('/^#[0-9a-f]{6}$/', $headerTextColor)) $headerTextColor = '#000000';
+                    $compactTitle = ($content['title_appearance'] ?? '') === 'compact_bar';
 
                     $showShare =
                         (bool)
@@ -366,8 +367,8 @@
                 >
 
                     <h1
-                        class="store-product-title h1-new"
-                        style="background-color: {{ $backgroundColor }} !important; color: {{ $headerTextColor }} !important;"
+                        class="store-product-title {{ $compactTitle ? 'store-product-title--compact-bar' : 'h1-new' }}"
+                        style="background-color: {{ $backgroundColor }} !important; color: {{ $headerTextColor }} !important; text-align: {{ $alignment }};"
                     >
 
                         {{ $title }}
@@ -533,7 +534,7 @@
                     <div
                         class="store-gallery product-gallery"
                         data-store-gallery
-                        style="--gallery-columns: {{ in_array($content['columns'] ?? null, [3, '3'], true) ? 3 : 2 }};"
+                        @if (($content['thumbnail_layout'] ?? '') === 'full_width') data-gallery-full-width @endif
                     >
 
                         <div class="store-gallery-main main-image">
@@ -555,7 +556,7 @@
                             1
                         )
 
-                            <div class="store-gallery-thumbnails thumbnails">
+                            <div class="store-gallery-thumbnails thumbnails" style="--gallery-columns: {{ in_array($content['columns'] ?? null, [3, '3', 4, '4'], true) ? (int) $content['columns'] : 2 }};">
 
                                 @foreach(
                                     $images
@@ -890,11 +891,25 @@
                 @endphp
 
                 @php
+                    $headingIcon = $safeUrl($content['icon_url'] ?? '');
                     $headingStyle = is_array($content['heading_style'] ?? null) ? \App\Support\HeadingContent::style($content['heading_style']) : null;
+                    if ($headingIcon !== '' && $headingStyle === null) $headingStyle = \App\Support\HeadingContent::defaults();
                 @endphp
                 @if ($headingStyle !== null)
-                    <{{ $headingTag }} class="store-heading store-heading--custom"
-                        style="--heading-align:{{ $headingStyle['alignment'] }};--heading-background:{{ $headingStyle['background_color'] }};--heading-color:{{ $headingStyle['text_color'] }};--heading-line-color:{{ $headingStyle['underline_color'] }};--heading-line-width:{{ $headingStyle['show_underline'] ? $headingStyle['underline_width'] : 0 }}px;">{{ $content['text'] ?? '' }}</{{ $headingTag }}>
+                    <{{ $headingTag }} @class([
+                        'store-heading store-heading--custom',
+                        'store-heading--dotted' => $headingStyle['underline_style'] === 'dotted',
+                        'store-heading--section-bar' => ($headingStyle['spacing'] ?? '') === 'section_bar',
+                        'store-heading--with-icon' => $headingIcon !== '',
+                    ])
+                        style="--heading-align:{{ $headingStyle['alignment'] }};--heading-background:{{ $headingStyle['background_color'] }};--heading-color:{{ $headingStyle['text_color'] }};--heading-line-color:{{ $headingStyle['underline_color'] }};--heading-line-width:{{ $headingStyle['show_underline'] ? $headingStyle['underline_width'] : 0 }}px;">
+                        @if ($headingIcon !== '')
+                            <img class="store-heading__icon" src="{{ $headingIcon }}" alt="" width="50" height="50" loading="lazy">
+                            <span>{{ $content['text'] ?? '' }}</span>
+                        @else
+                            {{ $content['text'] ?? '' }}
+                        @endif
+                    </{{ $headingTag }}>
                     @if($isProductDataPage && !empty($content['updated_date']))<div class="store-heading-date">© {{ $content['updated_date'] }}</div>@endif
                 @elseif ($isProductDataPage)
                     @php
@@ -963,6 +978,14 @@
                     $textClass =
                         'store-rich-text new-text';
 
+                    $thoughtBubble = ($content['text_appearance'] ?? 'plain') === 'thought_bubble';
+                    if ($thoughtBubble) {
+                        $textClass .= ' store-rich-text--thought-bubble';
+                        $bubbleColor = $content['bubble_color'] ?? '';
+                        $bubbleColor = is_string($bubbleColor) && preg_match('/^#[0-9a-f]{6}$/iD', $bubbleColor)
+                            ? $bubbleColor
+                            : '#fff2cc';
+                    }
 
                     if (
                         $textSize === 'small'
@@ -975,7 +998,7 @@
 
                 @endphp
 
-                <div class="{{ $textClass }}">
+                <div class="{{ $textClass }}" @if($thoughtBubble) style="--thought-bubble-color: {{ $bubbleColor }};" @endif>
 
                     @if(
                         (
@@ -1205,12 +1228,14 @@
 
                     $multiPhotoCaption = trim((string) ($content['caption'] ?? ''));
                     $multiPhotoGroup = 'multi-photo-'.$effectiveId;
+                    $isPhotoCarousel = ($content['appearance'] ?? 'grid') === 'carousel';
                 @endphp
 
                 @if (count($multiPhotoItems))
                     <figure class="store-multi-photo">
 
-                        <div class="store-multi-photo-grid">
+                        <div @class(['store-multi-photo-grid' => !$isPhotoCarousel, 'store-multi-photo-carousel' => $isPhotoCarousel])
+                            @if($isPhotoCarousel) data-multi-photo-carousel @endif>
                             @foreach ($multiPhotoItems as $photo)
                                 <button
                                     type="button"
@@ -1219,7 +1244,8 @@
                                     data-image-modal-src="{{ $photo['zoom_url'] }}"
                                     data-image-modal-alt="{{ $photo['alt'] }}"
                                     data-image-modal-group="{{ $multiPhotoGroup }}"
-                                    aria-label="Open photo"
+                                    aria-label="{{ $photo['alt'] !== '' ? $photo['alt'] : '写真を拡大する' }}"
+                                    @if($isPhotoCarousel) data-multi-photo-slide @if(!$loop->first) hidden @endif @endif
                                 >
                                     <img
                                         src="{{ $photo['image_url'] }}"
@@ -1228,6 +1254,17 @@
                                     >
                                 </button>
                             @endforeach
+                            @if($isPhotoCarousel && count($multiPhotoItems) > 1)
+                                <div class="multi-photo-carousel-controls" data-multi-photo-controls hidden>
+                                    <button type="button" class="multi-photo-carousel-arrow" data-multi-photo-step="-1" aria-label="前の写真"></button>
+                                    <button type="button" class="multi-photo-carousel-arrow is-next" data-multi-photo-step="1" aria-label="次の写真"></button>
+                                    <div class="multi-photo-carousel-dots">
+                                        @foreach($multiPhotoItems as $photo)
+                                            <button type="button" data-multi-photo-dot="{{ $loop->index }}" aria-label="写真 {{ $loop->iteration }}" @if($loop->first) aria-current="true" @endif></button>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endif
                         </div>
 
                         @if ($multiPhotoCaption !== '')
@@ -1685,6 +1722,7 @@
 
 
                     <div class="store-accordion-content">
+                        <div class="store-accordion-body">
 
                         @foreach(
                             $block['children'] ?? []
@@ -1722,6 +1760,7 @@
 
                         @endforeach
 
+                        </div>
                     </div>
 
                 </div>
@@ -1773,7 +1812,7 @@
 
                     $youtubeThumbnail = trim((string) (
                         $content['thumbnail_url']
-                        ?? '/products/img/rubber-production-yt.webp'
+                        ?? ''
                     ));
 
                     $youtubeLinkText = trim((string) (
@@ -1800,10 +1839,6 @@
                             ? ''
                             : 'ラバーストラップ自社工場のご紹介');
 
-                    $youtubeThumbnail = $youtubeThumbnail !== ''
-                        ? $youtubeThumbnail
-                        : '/products/img/rubber-production-yt.webp';
-
                     $isValidYoutubeId = (bool) preg_match(
                         '/^[A-Za-z0-9_-]{11}$/',
                         $youtubeId
@@ -1822,19 +1857,29 @@
 
                         <div class="store-youtube-direct-content">
                             <div class="store-youtube-player">
-                                <button
-                                    type="button"
-                                    class="store-youtube-play"
-                                    data-youtube-id="{{ $youtubeId }}"
-                                    aria-label="Play {{ $youtubeTitle }}"
-                                >
-                                    <img
-                                        src="{{ $youtubeThumbnail }}"
-                                        alt="{{ $youtubeTitle }}"
-                                        loading="lazy"
+                                @if ($youtubeThumbnail !== '')
+                                    <button
+                                        type="button"
+                                        class="store-youtube-play"
+                                        data-youtube-id="{{ $youtubeId }}"
+                                        aria-label="Play {{ $youtubeTitle }}"
                                     >
-                                    <span class="store-youtube-play-icon">▶</span>
-                                </button>
+                                        <img
+                                            src="{{ $youtubeThumbnail }}"
+                                            alt="{{ $youtubeTitle }}"
+                                            loading="lazy"
+                                        >
+                                        <span class="store-youtube-play-icon">▶</span>
+                                    </button>
+                                @else
+                                    <iframe
+                                        src="https://www.youtube-nocookie.com/embed/{{ $youtubeId }}?rel=0"
+                                        title="{{ $youtubeTitle ?: 'YouTube video' }}"
+                                        loading="lazy"
+                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                        allowfullscreen
+                                    ></iframe>
+                                @endif
                             </div>
 
                             @include('products.partials.youtube-tags')
@@ -1861,24 +1906,6 @@
             )
 
                 @php
-                    $relatedBlogsToggleId =
-                        'store-related-blogs-toggle-'
-                        .
-                        (
-                            $effectiveId !== ''
-                                ? $effectiveId
-                                : md5(json_encode($block))
-                        );
-
-                    $relatedBlogsTitle = trim((string) (
-                        $content['title']
-                        ?? ''
-                    ));
-
-                    $relatedBlogsTitle = $relatedBlogsTitle !== ''
-                        ? $relatedBlogsTitle
-                        : '関連記事';
-
                     $defaultRelatedBlogArticles = [
                         [
                             'title' => 'ラバーストラップを安く作るコツと価格を抑えるポイント',
@@ -1923,23 +1950,8 @@
                         );
                 @endphp
 
-                <div class="store-related-blogs store-accordion">
-                    <input
-                        id="{{ $relatedBlogsToggleId }}"
-                        class="store-accordion-input"
-                        type="checkbox"
-                        checked
-                    >
-
-                    <label
-                        class="store-accordion-summary"
-                        for="{{ $relatedBlogsToggleId }}"
-                    >
-                        <span>{{ $relatedBlogsTitle }}</span>
-                        <span class="store-accordion-arrow"></span>
-                    </label>
-
-                    <div class="store-accordion-content">
+                <section class="store-related-blogs">
+                    <div class="store-related-blogs-content">
                         @foreach($relatedBlogArticles as $article)
                             @php
                                 $articleTitle = trim((string) (
@@ -1987,9 +1999,9 @@
 
                                 <div class="store-related-blog-spacer">&nbsp;</div>
                             @endif
-                @endforeach
+                        @endforeach
                     </div>
-                </div>
+                </section>
 
 
             {{-- ============================================================
@@ -2106,6 +2118,7 @@
 
 
                     $daysSettings = array_replace(\App\Support\CustomTableBusinessDays::defaults(), array_intersect_key($table, \App\Support\CustomTableBusinessDays::defaults()));
+                    $priceRuleTiers = array_column($orderPricing['product_rules'] ?? [], 'tiers', 'id');
 
                     $tableTitle =
                         trim(
@@ -2137,7 +2150,6 @@
                 )
 
                     <div class="store-custom-table-block" data-custom-table-days data-custom-table-days-group="{{ trim((string) ($daysSettings['business_days_group'] ?? '')) }}">
-                    <div class="store-table-scroll">
 
                         @if(
                             $tableTitle
@@ -2163,7 +2175,8 @@
                             @endif
                             </div>
                         @endif
-                        <table class="store-custom-table">
+                        <div @class(['store-table-scroll', 'store-table-scroll--pinned' => $daysSettings['pin_first_column']]) @if($daysSettings['pin_first_column']) tabindex="0" aria-label="{{ $tableTitle ?: '商品情報の表' }}" @endif>
+                        <table @class(['store-custom-table', 'store-custom-table--quantity-price' => ($table['typography'] ?? '') === 'quantity_price']) @if($daysSettings['pin_first_column']) style="--custom-table-cells-per-row: {{ max(array_map(fn ($row) => count((array) ($row['cells'] ?? [])), $rows)) }}" @endif>
 
                             <colgroup>
                                 <col
@@ -2173,6 +2186,9 @@
                             </colgroup>
 
                             <tbody>
+                                @php
+                                    $firstColumnCoveredUntil = 0;
+                                @endphp
 
                                 @foreach(
                                     $rows
@@ -2180,6 +2196,7 @@
                                 )
 
                                     @php
+                                        $tableRowIndex = $loop->index;
 
                                         $cells =
                                             is_array(
@@ -2365,12 +2382,10 @@
                                                 }
 
 
-                                                $bold =
-                                                    !empty(
-                                                        $cell[
-                                                            'bold'
-                                                        ]
-                                                    );
+                                                $fontWeight = (int) ($cell['font_weight'] ?? 0);
+                                                if (!in_array($fontWeight, [400, 600, 700], true)) {
+                                                    $fontWeight = !empty($cell['bold']) ? 700 : 400;
+                                                }
 
 
                                                 $colspan =
@@ -2443,10 +2458,16 @@
                                                         )
                                                     );
 
+                                                $isFirstColumn = $loop->first && $tableRowIndex >= $firstColumnCoveredUntil;
+                                                if ($isFirstColumn) {
+                                                    $firstColumnCoveredUntil = $tableRowIndex + $rowspan;
+                                                }
+
                                             @endphp
 
 
                                             <td
+                                                @class(['store-custom-table-first-column' => $daysSettings['pin_first_column'] && $isFirstColumn && $colspan < 200])
                                                 colspan="{{ $colspan }}"
                                                 rowspan="{{ $rowspan }}"
                                                 style="
@@ -2465,27 +2486,57 @@
                                                     --custom-table-cell-padding:
                                                     {{ $padding }}px;
 
-                                                    font-weight:
-                                                    {{
-                                                        $bold
-                                                        ? '700'
-                                                        : '400'
-                                                    }};
+                                                    @if(isset($cell['font_size']))
+                                                        --custom-table-cell-font-size: {{ max(8, min(72, (int) $cell['font_size'])) }}px;
+                                                    @endif
+                                                    font-weight: {{ $fontWeight }};
                                                 "
                                             >
 
-                                                {!! nl2br(
-                                                    e(
-                                                        $cell['content']
-                                                        ??
-                                                        $cell['text']
-                                                        ??
-                                                        ''
-                                                    )
-                                                ) !!}
+                                                @php
+                                                    $linkedPrice = !empty($cell['price_rule_id']);
+                                                    $hasCalculatedDate = !$linkedPrice && !empty($daysSettings['calculate_shipping_dates'])
+                                                        && !empty($cell['calculate_shipping_date'])
+                                                        && isset($cell['business_days']) && $cell['business_days'] !== '';
+                                                    $cellText = $cell['content'] ?? $cell['text'] ?? '';
+                                                    $richCell = !$linkedPrice && ($cell['content_format'] ?? null) === 'html';
+                                                    $cellLabel = $richCell ? html_entity_decode(strip_tags($cellText), ENT_QUOTES | ENT_HTML5, 'UTF-8') : $cellText;
+                                                    if ($linkedPrice) {
+                                                        $quantity = (int) ($cell['price_quantity'] ?? 0);
+                                                        $cellText = \App\Support\CustomTablePrices::forQuantity(
+                                                            $priceRuleTiers[$cell['price_rule_id']] ?? [],
+                                                            $quantity,
+                                                            $cell['price_display_format'] ?? 'detailed',
+                                                            $cell['price_display_tax'] ?? 'with_tax',
+                                                        ) ?? '—';
+                                                    }
+                                                    $cellImage = \App\Support\CustomTableCellImage::url($cell['modal_image_url'] ?? null);
+                                                    $cellImageLabel = \App\Support\CustomTableCellImage::label($cell['modal_image_label'] ?? null);
+                                                    if ($cellImageLabel === '') {
+                                                        $cellImageLabel = \App\Support\CustomTableCellImage::DEFAULT_LABEL;
+                                                    }
+                                                @endphp
+                                                @if($richCell && !$hasCalculatedDate)
+                                                    <div class="store-custom-table-rich-text">{!! $cellText !!}</div>
+                                                @endif
+                                                @if($cellImage !== '')
+                                                    <button type="button" class="store-image-modal-trigger store-custom-table-image-link"
+                                                        data-store-image-modal-trigger data-image-modal-src="{{ $cellImage }}"
+                                                        data-image-modal-alt="{{ trim($linkedPrice ? $cellText : $cellLabel) ?: $cellImageLabel }}"
+                                                        data-image-modal-group="table-cell-{{ $effectiveId }}-{{ $loop->parent->index }}-{{ $loop->index }}">
+                                                @endif
+                                                @if($hasCalculatedDate)
+                                                    <span data-shipping-date-days="{{ (int) $cell['business_days'] }}" data-shipping-short-date>{!! nl2br(e($cellLabel !== '' ? $cellLabel : '—')) !!}</span>
+                                                @elseif(!$richCell)
+                                                    {!! nl2br(e($cellText)) !!}
+                                                @endif
+                                                @if($cellImage !== '')
+                                                        <span class="store-custom-table-image-badge">{{ $cellImageLabel }}</span>
+                                                    </button>
+                                                @endif
 
-                                                @if(isset($cell['business_days']) && $cell['business_days'] !== '')
-                                                    <span class="store-custom-table-business-days" data-custom-table-day-count @if($daysSettings['enable_business_days_switch'] && !$daysSettings['show_business_days']) hidden @endif>{{ (int) $cell['business_days'] }}日</span>
+                                                @if(!$linkedPrice && isset($cell['business_days']) && $cell['business_days'] !== '')
+                                                    <span class="store-custom-table-business-days" data-custom-table-day-count @if(!$daysSettings['enable_business_days_switch'] || !$daysSettings['show_business_days']) hidden @endif>{{ (int) $cell['business_days'] }}日</span>
                                                 @endif
                                             </td>
 
@@ -2891,18 +2942,7 @@
                                 }
 
 
-                                $tableMessage =
-                                    $schedule[
-                                        'message'
-                                    ]
-                                    ??
-                                    (
-                                        $content[
-                                            'intro_text'
-                                        ]
-                                        ??
-                                        ''
-                                    );
+                                $tableMessage = ($schedule['message'] ?? '') ?: ($content['intro_text'] ?? '');
 
 
                                 if (
@@ -3182,55 +3222,7 @@
                                     style="{{ $loop->first ? 'display: block;' : 'display: none;' }}"
                                 >
                                     @if($tabType === 'parts')
-                                        <div class="grid-layout">
-                                            <div class="itemz" style="flex: 1 1 100%;">
-                                                <div class="row option-parts-row">
-                                                    @foreach($items as $item)
-                                                        @php
-                                                            $itemImg = $item['image_url'] ?? '';
-                                                            $itemTitle = $item['title'] ?? '';
-                                                            $itemPrice = $item['price'] ?? '';
-                                                            $itemZoom = !empty($item['zoom_url']) ? $item['zoom_url'] : $itemImg;
-                                                        @endphp
-                                                        <div class="mt-10-part-4">
-                                                            @if(!empty($itemZoom))
-                                                                <a href="{{ $itemZoom }}"
-                                                                   data-store-image-modal-trigger
-                                                                   data-image-modal-src="{{ $itemZoom }}"
-                                                                   data-image-modal-alt="{{ $itemTitle }}"
-                                                                   data-image-modal-description="{{ $item['description'] ?? '' }}"
-                                                                   data-image-modal-group="parts_{{ $tabTargetId }}">
-                                                                    <img class="picpro" src="{{ $itemImg }}" alt="{{ $itemTitle }}" width="160" height="160" loading="lazy">
-                                                                </a>
-                                                            @else
-                                                                <img class="picpro" src="{{ $itemImg }}" alt="{{ $itemTitle }}" width="160" height="160" loading="lazy">
-                                                            @endif
-                                                            <br>
-                                                            @if($itemPrice !== '')
-                                                                <div class="part-price">{{ $itemPrice }}</div>
-                                                            @endif
-                                                            @if(!empty($itemZoom))
-                                                                <a href="{{ $itemZoom }}" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                                    📷クリックすると拡大します
-                                                                </a>
-                                                            @endif
-                                                        </div>
-                                                    @endforeach
-
-                                                    @if(!empty($tab['banner_image_url']))
-                                                        <div class="part_link">
-                                                            @if(!empty($tab['banner_link_url']))
-                                                                <a href="{{ $tab['banner_link_url'] }}">
-                                                                    <img src="{{ $tab['banner_image_url'] }}" alt="{{ $tab['title'] ?? '' }}" width="570" height="192" loading="lazy">
-                                                                </a>
-                                                            @else
-                                                                <img src="{{ $tab['banner_image_url'] }}" alt="{{ $tab['title'] ?? '' }}" width="570" height="192" loading="lazy">
-                                                            @endif
-                                                        </div>
-                                                    @endif
-                                                </div>
-                                            </div>
-                                        </div>
+                                        @include('products.partials.option-card-grid-parts')
                                     @else
                                         @php
                                             $chunks = array_chunk($items, 2);
@@ -3254,7 +3246,7 @@
                                                             <img src="{{ $cardImg }}" alt="{{ $cardTitle }}" loading="lazy">
                                                         @endif
                                                         @if(!empty($cardTitle))
-                                                            <p class="new-text" style="font-weight: bold; margin-top: 5px;">{{ $cardTitle }}</p>
+                                                            <p class="new-text option-card-title">{{ $cardTitle }}</p>
                                                         @endif
                                                         @if(!empty($cardDesc))
                                                             <p class="new-text">
@@ -3314,118 +3306,32 @@
                             id="{{ $tab1Id }}"
                             class="tab-content active"
                         >
-                            <div class="grid-layout">
-                                <div class="itemz" style="flex: 1 1 100%;">
-                                    <div class="row option-parts-row">
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part1.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part1.webp" alt="通常松葉+カニカン" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+0円</div>
-                                            <a href="/products/images/HM_part1.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part2.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part2.webp" alt="ゴム松葉+カニカン" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+0円</div>
-                                            <a href="/products/images/HM_part2.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part14.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part14.webp" alt="ボールチェーンシルバー" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+0円</div>
-                                            <a href="/products/images/HM_part14.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part3.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part3.webp" alt="通常松葉+カニカン+スマホプラグ" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+11円</div>
-                                            <a href="/products/images/HM_part3.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part9.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part9.webp" alt="ボールチェーン黄色" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+11円</div>
-                                            <a href="/products/images/HM_part9.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part10.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part10.webp" alt="ボールチェーン赤色" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+11円</div>
-                                            <a href="/products/images/HM_part10.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part11.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part11.webp" alt="ボールチェーン青色" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+11円</div>
-                                            <a href="/products/images/HM_part11.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part12.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part12.webp" alt="ボールチェーンピンク色" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+11円</div>
-                                            <a href="/products/images/HM_part12.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="mt-10-part-4">
-                                            <a href="/products/images/HM_part13.webp" target="_blank" rel="noopener">
-                                                <img class="picpro" src="/products/images/HM_part13.webp" alt="ボールチェーン緑色" width="160" height="160" loading="lazy">
-                                            </a>
-                                            <br>
-                                            <div class="part-price">+11円</div>
-                                            <a href="/products/images/HM_part13.webp" target="_blank" rel="noopener" class="part-zoom" style="font-size: 10px; color: black !important;">
-                                                📷クリックすると拡大します
-                                            </a>
-                                        </div>
-
-                                        <div class="part_link">
-                                            <a href="/products/rubberkeyholder/#part_keyholder">
-                                                <img src="/products/images/accessories.webp" alt="アタッチメント一覧" width="570" height="192" loading="lazy">
-                                            </a>
-                                        </div>
-
-                                    </div>
-                                </div>
-                            </div>
+                            @php
+                                $defaultParts = [
+                                    [1, '通常松葉+カニカン', 0],
+                                    [2, 'ゴム松葉+カニカン', 0],
+                                    [14, 'ボールチェーンシルバー', 0],
+                                    [3, '通常松葉+カニカン+スマホプラグ', 10],
+                                    [9, 'ボールチェーン黄色', 10],
+                                    [10, 'ボールチェーン赤色', 10],
+                                    [11, 'ボールチェーン青色', 10],
+                                    [12, 'ボールチェーンピンク色', 10],
+                                    [13, 'ボールチェーン緑色', 10],
+                                ];
+                            @endphp
+                            @include('products.partials.option-card-grid-parts', [
+                                'tabTargetId' => $tab1Id,
+                                'items' => array_map(fn ($part) => [
+                                    'image_url' => '/products/images/HM_part'.$part[0].'.webp',
+                                    'title' => $part[1],
+                                    'price' => $part[2],
+                                ], $defaultParts),
+                                'tab' => [
+                                    'title' => 'アタッチメント一覧',
+                                    'banner_image_url' => '/products/images/accessories.webp',
+                                    'banner_link_url' => '/products/rubberkeyholder/#part_keyholder',
+                                ],
+                            ])
                         </div>
 
                         {{-- Tab 2: 加工方法 --}}
@@ -3609,14 +3515,9 @@
                     }
 
 
-                    $faqPageUrl =
-                        route(
-                            'faq.product.show',
-                            [
-                                'product' =>
-                                    $product->slug,
-                            ]
-                        );
+                    $faqPageUrl = filled($faqProduct?->product_key)
+                        ? route('faq.product.topic', ['code' => $faqProduct->product_key])
+                        : route('faq.product.show', ['product' => $product->slug]);
 
                 @endphp
 
@@ -3636,13 +3537,7 @@
 
                             @php
 
-                                $faqAnswer =
-                                    (string)
-                                    (
-                                        $faq->answer
-                                        ??
-                                        ''
-                                    );
+                                $faqAnswer = $faq->formattedAnswer();
 
 
                                 $faqAnswerHasHtml =
@@ -3815,6 +3710,8 @@
                 @include('products.partials.gallery-showcase')
             @elseif($type === 'usage_examples')
                 @include('products.partials.usage-examples')
+            @elseif($type === 'product_features')
+                @include('products.partials.product-features')
             @elseif($type === 'product_catalog')
                 @include('products.partials.product-catalog')
             @elseif($type === 'custom_faq')

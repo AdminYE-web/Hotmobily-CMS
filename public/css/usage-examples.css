@@ -22,8 +22,67 @@
 .ue-rich ol { list-style: decimal; }
 .ue-rich a { color: #06c; text-decoration: underline; }
 .ue-rich { overflow-wrap: anywhere; }
+.usage-examples--showcase .ue-grid { gap: 24px 32px; }
+.usage-examples--showcase .ue-card {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.usage-examples--showcase .ue-image-link {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: min(100%, 200px);
+    margin-inline: auto;
+}
+.usage-examples--showcase .ue-photo {
+    width: min(100%, 140px);
+    object-fit: contain;
+}
+.ue-zoom-icon {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #eef0f1;
+    color: #485865;
+}
+.ue-zoom-icon > span {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 13px;
+    height: 13px;
+    margin: -3px 3px 0 0;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    font: bold 10px/1 Arial, sans-serif;
+}
+.ue-zoom-icon > span::after {
+    position: absolute;
+    right: -5px;
+    bottom: -3px;
+    width: 6px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+    transform: rotate(45deg);
+    content: "";
+}
+.usage-examples--showcase .ue-image-link:hover .ue-zoom-icon,
+.usage-examples--showcase .ue-image-link:focus-visible .ue-zoom-icon {
+    background: #dde3e7;
+}
+.usage-examples--showcase .ue-description { margin-top: 4px; line-height: 1.45; }
+.usage-examples--showcase .ue-description p { margin-bottom: 0; }
 @media (max-width: 767px) {
     .ue-grid { grid-template-columns: repeat(var(--ue-mobile-columns, 1), minmax(0, 1fr)); gap: 16px; }
     .ue-card { padding: 8px; }
     .usage-examples .ue-title { font-size: 16px; }
+    .usage-examples--showcase .ue-grid { gap: 20px 16px; }
 }

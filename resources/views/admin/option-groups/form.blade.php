@@ -24,8 +24,8 @@
                     <div class="form-row">
                         <div class="form-group col-md-6">
                             <label for="group_code">Group Code <span class="text-danger">*</span></label>
-                            <input id="group_code" name="group_code" type="text" value="{{ old('group_code', $optionGroup->group_code) }}" class="form-control @error('group_code') is-invalid @enderror" maxlength="100" pattern="[A-Za-z0-9_-]+" required>
-                            <small class="form-text text-muted">Letters, numbers, underscores, and hyphens only. Must be unique.</small>
+                            <input id="group_code" name="group_code" type="text" value="{{ old('group_code', $optionGroup->group_code) }}" class="form-control @error('group_code') is-invalid @enderror" maxlength="100" pattern="[A-Za-z0-9_\-]+" autocapitalize="none" spellcheck="false" required>
+                            <small class="form-text text-muted">Spaces become underscores and letters become lowercase. The code must be unique and can contain letters, numbers, underscores, and hyphens.</small>
                             @error('group_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
 
@@ -43,36 +43,44 @@
                             <option value="button_group" @selected(old('display_type', $optionGroup->display_type) === 'button_group')>Button group</option>
                             <option value="image_card" @selected(old('display_type', $optionGroup->display_type) === 'image_card')>Image card</option>
                             <option value="image_grid" @selected(old('display_type', $optionGroup->display_type) === 'image_grid')>Image grid</option>
+                            <option value="color_card_grid" @selected(old('display_type', $optionGroup->display_type) === 'color_card_grid')>Color Card Grid</option>
                             <option value="paper_preview" @selected(old('display_type', $optionGroup->display_type) === 'paper_preview')>Paper preview</option>
                             <option value="previous_order" @selected(old('display_type', $optionGroup->display_type) === 'previous_order')>Previous order (いいえ / はい)</option>
                             <option value="radio_list" @selected(old('display_type', $optionGroup->display_type) === 'radio_list')>Radio list</option>
                             <option value="switch" @selected(old('display_type', $optionGroup->display_type) === 'switch')>Switch</option>
                             <option value="quantity_input" @selected(old('display_type', $optionGroup->display_type) === 'quantity_input')>Quantity input</option>
+                            <option value="option_quantity" @selected(old('display_type', $optionGroup->display_type) === 'option_quantity')>Option Quantity</option>
                         </select>
-                        <small class="form-text text-muted">Button group renders horizontal selectable buttons. Image grid renders selectable images in a grid. Paper preview renders selectable paper-pattern previews. Previous order renders いいえ / はい. Radio list renders a vertical list of radio choices. Switch renders a toggle control. Quantity input renders one product-quantity field and does not need Product Options.</small>
+                        <small class="form-text text-muted">Quantity input sets the order quantity. Option Quantity sets the number of attachments or other options per product. Link it to an assigned option group in Steps &amp; Options.</small>
                         @error('display_type')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
+
+                    <div class="form-group" id="color-card-settings" @if(old('display_type', $optionGroup->display_type) !== 'color_card_grid') hidden @endif>
+                        <label for="color_card_columns">Cards per row</label>
+                        <input id="color_card_columns" type="number" min="1" max="8" step="1" name="color_card_columns" class="form-control @error('color_card_columns') is-invalid @enderror" value="{{ old('color_card_columns', $optionGroup->color_card_columns ?? 5) }}">
+                        <small class="form-text text-muted">Set 1 to 8 cards per row. Mobile displays up to 3 per row. Each card uses its first image, or its Color Code when no image is set.</small>
+                        @error('color_card_columns')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+
+                    @php($isImageGrid = old('display_type', $optionGroup->display_type) === 'image_grid')
+                    <fieldset id="image-grid-settings" class="form-group" @if(!$isImageGrid) hidden disabled @endif>
+                        <input type="hidden" name="image_grid_show_name" value="0">
+                        <div class="custom-control custom-checkbox">
+                            <input id="image_grid_show_name" name="image_grid_show_name" type="checkbox" value="1" class="custom-control-input" @checked(old('image_grid_show_name', $optionGroup->image_grid_show_name))>
+                            <label class="custom-control-label" for="image_grid_show_name">Show name above image</label>
+                        </div>
+                        @error('image_grid_show_name')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                    </fieldset>
 
                     <div class="form-group">
                         <label for="description">Description</label>
                         <textarea id="description" name="description" rows="5" class="form-control @error('description') is-invalid @enderror" maxlength="50000">{{ old('description', $optionGroup->description) }}</textarea>
                         <small class="form-text text-muted">Displayed above this Option Group's choices on the product page.</small>
-                        <small class="form-text text-muted">Select text, then click Help Text button in the toolbar to turn it into a button that opens this group's Help Text. Click it again to remove the button.</small>
+                        <small class="form-text text-muted">Use the Help Text button to link selected text to the help set in each product's Steps &amp; Options.</small>
                         @error('description')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                     </div>
 
-                    <div class="form-group">
-                        <label for="help_text">Help Text</label>
-                        <textarea id="help_text" name="help_text" rows="4" class="form-control @error('help_text') is-invalid @enderror" maxlength="2000">{{ old('help_text', $optionGroup->help_text) }}</textarea>
-                        @error('help_text')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    </div>
-
-                    <div class="form-group">
-                        <label for="remark_text">Remark Text</label>
-                        <textarea id="remark_text" name="remark_text" rows="2" class="form-control @error('remark_text') is-invalid @enderror" maxlength="2000" placeholder="Example: ※プレミアムは裏面印刷が無料">{{ old('remark_text', $optionGroup->remark_text) }}</textarea>
-                        <small class="form-text text-muted">Displayed below this Option Group's choices in red on the product page.</small>
-                        @error('remark_text')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    </div>
+                    <p class="small text-muted">Set Help Text and Remark Text in each product's Steps &amp; Options, under its Option Group preset settings.</p>
 
                     <div class="form-row mb-4">
                         <div class="col-md-3 mb-2 mb-md-0">
@@ -129,7 +137,32 @@
     <script src="https://cdn.ckeditor.com/ckeditor5/41.4.2/super-build/ckeditor.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            const textareas = document.querySelectorAll('#description, #help_text');
+            const groupCode = document.getElementById('group_code');
+            const normalizeGroupCode = event => {
+                if (event.isComposing) return;
+                const normalized = groupCode.value.replace(/[A-Z\s]/g, character => /\s/.test(character) ? '_' : character.toLowerCase());
+                if (normalized === groupCode.value) return;
+
+                const { selectionStart, selectionEnd, selectionDirection } = groupCode;
+                groupCode.value = normalized;
+                groupCode.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+            };
+            groupCode.addEventListener('input', normalizeGroupCode);
+            groupCode.addEventListener('compositionend', normalizeGroupCode);
+
+            const displayType = document.getElementById('display_type');
+            const colorCardSettings = document.getElementById('color-card-settings');
+            const imageGridSettings = document.getElementById('image-grid-settings');
+            const syncDisplayTypeSettings = () => {
+                colorCardSettings.hidden = displayType.value !== 'color_card_grid';
+                colorCardSettings.querySelector('input').disabled = colorCardSettings.hidden;
+                imageGridSettings.hidden = displayType.value !== 'image_grid';
+                imageGridSettings.disabled = imageGridSettings.hidden;
+            };
+            displayType.addEventListener('change', syncDisplayTypeSettings);
+            syncDisplayTypeSettings();
+
+            const textareas = document.querySelectorAll('#description');
             const Editor = window.CKEDITOR && window.CKEDITOR.ClassicEditor;
             if (!textareas.length || !Editor) return;
 

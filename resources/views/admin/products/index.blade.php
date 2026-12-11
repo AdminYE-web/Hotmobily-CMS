@@ -24,6 +24,10 @@
         </div>
 
 
+        <div class="d-flex flex-wrap justify-content-end">
+        <button type="button" id="btn-import-product" class="btn btn-outline-primary mr-2" data-toggle="modal" data-target="#importProductModal">
+            Import from URL
+        </button>
         <button
             type="button"
             class="btn btn-primary"
@@ -31,9 +35,12 @@
         >
             + Add Product
         </button>
+        </div>
 
     </div>
 
+
+    @include('admin.products.import-url')
 
     {{-- ============================================================
         Product List
@@ -378,6 +385,11 @@
 
                 {{-- Price Display --}}
                 <div class="form-group">
+                    <label for="product-unit-surcharge">Per-piece surcharge (Without Tax)</label>
+                    <input id="product-unit-surcharge" type="number" min="0" max="100000000" step="1" value="0" class="form-control">
+                    <small class="form-text text-muted">Applied per piece when calculating an order or estimate. Enter 0 for no surcharge.</small>
+                </div>
+                <div class="form-group">
 
                     <label for="product-price-display-type">
                         Price Display
@@ -407,6 +419,14 @@
                 </div>
 
 
+
+                <div class="form-group">
+                    <label for="product-order-flow">Order Flow</label>
+                    <select id="product-order-flow" class="form-control">
+                        <option value="direct">Direct Order</option>
+                        <option value="cart">Add to Cart</option>
+                    </select>
+                </div>
 
                 {{-- ====================================================
                     Product Layout
@@ -513,6 +533,24 @@
                 </h6>
 
                 <div class="form-group">
+                    <label for="product-meta-title">
+                        Meta Title
+                    </label>
+
+                    <input
+                        type="text"
+                        id="product-meta-title"
+                        class="form-control"
+                        maxlength="255"
+                        placeholder="Title shown in the browser tab and search results."
+                    >
+
+                    <small class="form-text text-muted">
+                        Leave blank to use the Product Name.
+                    </small>
+                </div>
+
+                <div class="form-group">
                     <label for="product-meta-keywords">
                         Meta Keywords
                     </label>
@@ -530,7 +568,7 @@
                     </small>
                 </div>
 
-                <div class="form-group mb-0">
+                <div class="form-group">
                     <label for="product-meta-description">
                         Meta Description
                     </label>
@@ -543,6 +581,91 @@
                         placeholder="Description displayed by search engines for this product page."
                     ></textarea>
                 </div>
+
+                <div class="form-group">
+                    <label for="product-meta-robots">Meta Robots</label>
+                    <select id="product-meta-robots" class="form-control">
+                        @foreach (\App\Models\Product::META_ROBOTS_OPTIONS as $robots)
+                            <option value="{{ $robots }}">{{ $robots }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="product-canonical-url">Canonical URL</label>
+                    <input type="url" id="product-canonical-url" class="form-control" maxlength="2048"
+                        data-product-url-base="{{ url('/products') }}"
+                        placeholder="Enter a slug to see the product page URL">
+                    <small class="form-text text-muted">The product page URL is used by default. Clear a custom URL to restore it.</small>
+                </div>
+
+                <fieldset id="product-structured-data">
+                    <legend class="h6 font-weight-bold">Structured Data</legend>
+                    <div class="nav nav-tabs mb-3" role="tablist" aria-label="Structured data input method">
+                        <button type="button" class="nav-link active" id="structured-manual-tab" role="tab"
+                            aria-controls="structured-manual" aria-selected="true" data-structured-mode="manual">Manual</button>
+                        <button type="button" class="nav-link" id="structured-json-tab" role="tab"
+                            aria-controls="structured-json" aria-selected="false" data-structured-mode="json">JSON</button>
+                    </div>
+                    <div id="structured-manual" role="tabpanel" aria-labelledby="structured-manual-tab">
+                        <div class="mb-2 font-weight-bold">BreadcrumbList</div>
+                        <div id="structured-breadcrumbs"></div>
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="structured-add-breadcrumb">Add breadcrumb</button>
+
+                        <fieldset class="border-top mt-3 pt-3">
+                            <legend class="h6 font-weight-bold">Product</legend>
+                            <div class="form-group">
+                                <label for="structured-product-name">Product Name</label>
+                                <input type="text" id="structured-product-name" class="form-control" maxlength="255">
+                            </div>
+                            <fieldset class="border rounded px-3 mb-3">
+                                <legend class="h6 w-auto px-1">Review</legend>
+                                <div class="form-row">
+                                    <div class="form-group col-sm">
+                                        <label for="structured-review-author">Reviewer Name</label>
+                                        <input type="text" id="structured-review-author" class="form-control" maxlength="255">
+                                    </div>
+                                    <div class="form-group col-sm-4">
+                                        <label for="structured-review-rating">Rating (1–5)</label>
+                                        <input type="number" id="structured-review-rating" class="form-control" min="1" max="5" step="any">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="structured-review-body">Review Text (optional)</label>
+                                    <textarea id="structured-review-body" class="form-control" rows="2" maxlength="5000"></textarea>
+                                </div>
+                            </fieldset>
+                            <fieldset class="border rounded px-3">
+                                <legend class="h6 w-auto px-1">Aggregate Rating</legend>
+                                <div class="form-row">
+                                    <div class="form-group col-sm-6">
+                                        <label for="structured-average-rating">Average Rating (1–5)</label>
+                                        <input type="number" id="structured-average-rating" class="form-control" min="1" max="5" step="any">
+                                    </div>
+                                    <div class="form-group col-sm-6">
+                                        <label for="structured-review-count">Review Count</label>
+                                        <input type="number" id="structured-review-count" class="form-control" min="1" step="1">
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </fieldset>
+                    </div>
+                    <div id="structured-json" role="tabpanel" aria-labelledby="structured-json-tab" hidden>
+                        <label for="structured-json-input">JSON-LD</label>
+                        <textarea id="structured-json-input" class="form-control text-monospace" rows="8" maxlength="50000"
+                            placeholder="Paste a JSON object or an array of objects" spellcheck="false"></textarea>
+                    </div>
+                    <small class="form-text text-muted">The selected tab is used on the product page. Leave it empty to omit structured data.</small>
+                    <template id="structured-breadcrumb-template">
+                        <div class="form-row align-items-start mb-2">
+                            <div class="col-sm-4"><input type="text" class="form-control" data-breadcrumb-name
+                                aria-label="Breadcrumb name" placeholder="Name" maxlength="255"></div>
+                            <div class="col-sm"><input type="url" class="form-control" data-breadcrumb-url
+                                aria-label="Breadcrumb URL" placeholder="https://example.com/products" maxlength="2048"></div>
+                            <div class="col-auto"><button type="button" class="btn btn-outline-danger" data-remove-breadcrumb>Remove</button></div>
+                        </div>
+                    </template>
+                </fieldset>
 
             </div>
 
@@ -759,6 +882,107 @@
 document.addEventListener(
     'DOMContentLoaded',
     function () {
+        const slugInput = document.getElementById('product-slug');
+        const canonicalInput = document.getElementById('product-canonical-url');
+
+        function defaultCanonicalUrl() {
+            const slug = slugInput.value.trim().replace(/^\/+|\/+$/g, '').replace(/^products\/+/, '');
+            return slug ? canonicalInput.dataset.productUrlBase + '/' + slug : '';
+        }
+
+        function syncCanonicalUrl() {
+            const defaultUrl = defaultCanonicalUrl();
+            if (!canonicalInput.value.trim() || canonicalInput.value === canonicalInput.dataset.defaultUrl) {
+                canonicalInput.value = defaultUrl;
+            }
+            canonicalInput.dataset.defaultUrl = defaultUrl;
+        }
+
+        slugInput.addEventListener('input', syncCanonicalUrl);
+        canonicalInput.addEventListener('blur', syncCanonicalUrl);
+
+        const structuredEditor = document.getElementById('product-structured-data');
+        const structuredTabs = structuredEditor.querySelectorAll('[data-structured-mode]');
+        const breadcrumbRows = document.getElementById('structured-breadcrumbs');
+        const jsonInput = document.getElementById('structured-json-input');
+        const structuredProduct = {
+            name: document.getElementById('structured-product-name'),
+            author: document.getElementById('structured-review-author'),
+            reviewRating: document.getElementById('structured-review-rating'),
+            body: document.getElementById('structured-review-body'),
+            averageRating: document.getElementById('structured-average-rating'),
+            reviewCount: document.getElementById('structured-review-count'),
+        };
+        let structuredMode = 'manual';
+
+        function selectStructuredMode(mode) {
+            structuredMode = mode === 'json' ? 'json' : 'manual';
+            structuredTabs.forEach(tab => {
+                const selected = tab.dataset.structuredMode === structuredMode;
+                tab.classList.toggle('active', selected);
+                tab.setAttribute('aria-selected', String(selected));
+                document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+            });
+        }
+
+        function addBreadcrumb(breadcrumb = {}) {
+            const row = document.getElementById('structured-breadcrumb-template').content.firstElementChild.cloneNode(true);
+            row.querySelector('[data-breadcrumb-name]').value = breadcrumb.name ?? '';
+            row.querySelector('[data-breadcrumb-url]').value = breadcrumb.url ?? '';
+            row.querySelector('[data-remove-breadcrumb]').addEventListener('click', () => row.remove());
+            breadcrumbRows.append(row);
+            return row;
+        }
+
+        function loadStructuredData(data) {
+            selectStructuredMode(data?.mode);
+            breadcrumbRows.replaceChildren();
+            (data?.breadcrumbs ?? []).forEach(addBreadcrumb);
+            if (!breadcrumbRows.childElementCount) addBreadcrumb();
+            jsonInput.value = data?.json ?? '';
+            const product = data?.product;
+            structuredProduct.name.value = product?.name ?? '';
+            structuredProduct.author.value = product?.review?.author ?? '';
+            structuredProduct.reviewRating.value = product?.review?.rating ?? '';
+            structuredProduct.body.value = product?.review?.body ?? '';
+            structuredProduct.averageRating.value = product?.aggregate_rating?.rating ?? '';
+            structuredProduct.reviewCount.value = product?.aggregate_rating?.review_count ?? '';
+        }
+
+        function collectStructuredData() {
+            if (structuredMode === 'json') {
+                const json = jsonInput.value.trim();
+                return json ? {mode: 'json', json} : null;
+            }
+            const breadcrumbs = Array.from(breadcrumbRows.children, row => ({
+                name: row.querySelector('[data-breadcrumb-name]').value.trim(),
+                url: row.querySelector('[data-breadcrumb-url]').value.trim(),
+            })).filter(row => row.name || row.url);
+            const name = structuredProduct.name.value.trim();
+            const review = {
+                author: structuredProduct.author.value.trim(),
+                rating: structuredProduct.reviewRating.value,
+                body: structuredProduct.body.value.trim() || null,
+            };
+            const aggregateRating = {
+                rating: structuredProduct.averageRating.value,
+                review_count: structuredProduct.reviewCount.value,
+            };
+            const product = {name};
+            if (Object.values(review).some(Boolean)) product.review = review;
+            if (Object.values(aggregateRating).some(Boolean)) product.aggregate_rating = aggregateRating;
+
+            if (name || product.review || product.aggregate_rating) {
+                return {mode: 'manual', breadcrumbs, product};
+            }
+            return breadcrumbs.length ? {mode: 'manual', breadcrumbs} : null;
+        }
+
+        structuredTabs.forEach(tab => tab.addEventListener('click', () => selectStructuredMode(tab.dataset.structuredMode)));
+        document.getElementById('structured-add-breadcrumb').addEventListener('click', () => {
+            addBreadcrumb().querySelector('[data-breadcrumb-name]').focus();
+        });
+
         document.getElementById('product-shipping-fee').addEventListener('input', function () {
             document.getElementById('product-shipping-fee-with-tax').value = Math.round((Number(this.value) || 0) * 1.1);
         });
@@ -843,6 +1067,10 @@ document.addEventListener(
         */
 
         initialize();
+        document.addEventListener('product-url-imported', () => {
+            loadProductLayouts();
+            loadProducts();
+        });
 
 
         async function initialize()
@@ -1665,6 +1893,15 @@ function encodeProductPath(
 
                 document
                     .getElementById(
+                        'product-meta-title'
+                    )
+                    .value =
+                        product.meta_title
+                        ?? '';
+
+
+                document
+                    .getElementById(
                         'product-meta-keywords'
                     )
                     .value =
@@ -1679,6 +1916,11 @@ function encodeProductPath(
                     .value =
                         product.meta_description
                         ?? '';
+
+                document.getElementById('product-meta-robots').value = product.meta_robots ?? 'index,follow';
+                canonicalInput.dataset.defaultUrl = defaultCanonicalUrl();
+                canonicalInput.value = product.canonical_url || canonicalInput.dataset.defaultUrl;
+                loadStructuredData(product.structured_data);
 
 
                 document
@@ -1699,6 +1941,8 @@ function encodeProductPath(
                         ?? 'with_tax';
 
                 document.getElementById('product-shipping-fee').value = product.shipping_fee ?? 800;
+                document.getElementById('product-unit-surcharge').value = product.unit_surcharge ?? 0;
+                document.getElementById('product-order-flow').value = product.order_flow ?? 'direct';
                 document.getElementById('product-shipping-fee-with-tax').value = Math.round((product.shipping_fee ?? 800) * 1.1);
                 document.getElementById('product-shipping-free-minimum').value = product.shipping_free_minimum ?? '';
 
@@ -1950,6 +2194,7 @@ function encodeProductPath(
                         )
                         .value =
                             slug;
+                    syncCanonicalUrl();
 
                 }
             );
@@ -1973,6 +2218,7 @@ function encodeProductPath(
                     clearFormError();
 
 
+                    const canonicalUrl = canonicalInput.value.trim();
                     const id =
                         document
                             .getElementById(
@@ -2012,6 +2258,15 @@ function encodeProductPath(
                                 .trim()
                             || null,
 
+                        meta_title:
+                            document
+                                .getElementById(
+                                    'product-meta-title'
+                                )
+                                .value
+                                .trim()
+                            || null,
+
                         meta_keywords:
                             document
                                 .getElementById(
@@ -2030,6 +2285,10 @@ function encodeProductPath(
                                 .trim()
                             || null,
 
+                        meta_robots: document.getElementById('product-meta-robots').value || undefined,
+                        canonical_url: canonicalUrl && canonicalUrl !== defaultCanonicalUrl() ? canonicalUrl : null,
+                        structured_data: collectStructuredData(),
+
                         product_layout_id:
                             layoutValue
                                 ? Number(
@@ -2045,9 +2304,11 @@ function encodeProductPath(
                                 .value,
 
                         shipping_fee: Number(document.getElementById('product-shipping-fee').value),
+                        unit_surcharge: Number(document.getElementById('product-unit-surcharge').value),
                         shipping_free_minimum: document.getElementById('product-shipping-free-minimum').value === ''
                             ? null : Number(document.getElementById('product-shipping-free-minimum').value),
 
+                        order_flow: document.getElementById('product-order-flow').value,
                         price_display_type:
                             document
                                 .getElementById(
@@ -2463,6 +2724,11 @@ function encodeProductPath(
                 .value =
                     '';
 
+            document.getElementById('product-meta-robots').value = 'index,follow';
+            canonicalInput.value = '';
+            syncCanonicalUrl();
+            loadStructuredData(null);
+
 
             document
                 .getElementById(
@@ -2480,6 +2746,8 @@ function encodeProductPath(
                     'with_tax';
 
             document.getElementById('product-shipping-fee').value = 800;
+            document.getElementById('product-unit-surcharge').value = 0;
+            document.getElementById('product-order-flow').value = 'direct';
             document.getElementById('product-shipping-fee-with-tax').value = 880;
             document.getElementById('product-shipping-free-minimum').value = 11000;
 

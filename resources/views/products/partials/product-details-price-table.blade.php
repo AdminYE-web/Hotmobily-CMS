@@ -1,3 +1,6 @@
+@php
+    $priceRuleTiers = array_column($orderPricing['product_rules'] ?? [], 'tiers', 'id');
+@endphp
 <div class="product-details-price-summary">
     @if(trim((string) ($content['price_table_title'] ?? '製作単価目安（税込）')) !== '')
         <p class="product-details-price-title">{{ $content['price_table_title'] ?? '製作単価目安（税込）' }}</p>
@@ -11,7 +14,15 @@
             </tr></thead>
             <tbody><tr>
                 @foreach($content['price_table_columns'] ?? [] as $priceColumn)
-                    <td><strong>{{ $priceColumn['price'] ?? '' }}</strong><span>{{ $priceColumn['suffix'] ?? '' }}</span></td>
+                    @php
+                        $priceColumn = \App\Support\ProductDetailsPriceContent::displayColumn($priceColumn, $priceRuleTiers);
+                        $inline = !empty($priceColumn['price_rule_id']) && ($priceColumn['price_display_format'] ?? '') === 'unit_inline';
+                    @endphp
+                    <td><strong>{{ $priceColumn['price'] ?? '' }}</strong><span>{{ $priceColumn['suffix'] ?? '' }}</span>@if($inline && !empty($priceColumn['secondary_price']))<small class="product-details-price-secondary product-details-price-secondary--inline">{{ $priceColumn['secondary_price'] }}</small>
+                        @elseif(!empty($priceColumn['secondary_price']))
+                            <small class="product-details-price-secondary">{{ $priceColumn['secondary_price'] }}</small>
+                        @endif
+                    </td>
                 @endforeach
             </tr></tbody>
         </table>

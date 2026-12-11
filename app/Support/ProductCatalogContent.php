@@ -13,6 +13,7 @@ class ProductCatalogContent
             'title' => '',
             'description' => '<p>ボタンをクリックして表示する商品を切り替えることができます。</p>',
             'columns' => 3, 'mobile_columns' => 2,
+            'appearance' => 'catalog',
             'default_category' => '',
             'empty_label' => '該当する商品はありません。',
             'categories' => [], 'items' => [],
@@ -36,6 +37,7 @@ class ProductCatalogContent
             'description' => ['nullable', 'string', 'max:50000'],
             'columns' => ['required', 'integer', 'in:2,3,4'],
             'mobile_columns' => ['required', 'integer', 'in:1,2'],
+            'appearance' => ['required', 'in:catalog,option_cards'],
             'empty_label' => ['required', 'string', 'max:500'],
             'default_category' => ['nullable', 'string', 'max:80'],
             'categories' => ['present', 'array', 'max:50'],
@@ -72,6 +74,7 @@ class ProductCatalogContent
         $clean['description'] = (new RichTextSanitizer)->sanitize($data['description'] ?? '') ?? '';
         $clean['columns'] = (int) $data['columns'];
         $clean['mobile_columns'] = (int) $data['mobile_columns'];
+        $clean['appearance'] = $data['appearance'];
         $clean['categories'] = array_values(array_map(fn (array $category) => ['id' => $category['id'], 'name' => trim($category['name'])], $data['categories']));
         $clean['items'] = array_values(array_map(static function (array $item): array {
             $row = ['id' => $item['id'], 'product_id' => empty($item['product_id']) ? null : (int) $item['product_id']];

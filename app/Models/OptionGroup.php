@@ -11,6 +11,8 @@ class OptionGroup extends Model
         'group_code',
         'group_name',
         'display_type',
+        'color_card_columns',
+        'image_grid_show_name',
         'description',
         'help_text',
         'remark_text',
@@ -23,6 +25,8 @@ class OptionGroup extends Model
     protected function casts(): array
     {
         return [
+            'color_card_columns' => 'integer',
+            'image_grid_show_name' => 'boolean',
             'is_main_price_group' => 'boolean',
             'is_required' => 'boolean',
             'show_in_order_summary' => 'boolean',

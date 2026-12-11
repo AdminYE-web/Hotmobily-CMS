@@ -43,15 +43,7 @@ class PriceMatrixTest extends TestCase
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('faqs', function (Blueprint $table): void {
-            $table->id();
-            $table->string('material')->nullable();
-            $table->string('question_name')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('category')->nullable();
-            $table->string('entry_type')->nullable();
-            $table->integer('sort_order')->default(0);
-        });
+        $this->createLegacyFaqTables();
     }
 
     private function preset(): array
@@ -295,6 +287,52 @@ class PriceMatrixTest extends TestCase
             $this->putJson('/api/v1/admin/products/'.$product->id.'/page', ['blocks' => ['matrix1' => $data]])->assertUnprocessable();
         }
         $this->assertSame(0, $product->page()->count());
+    }
+
+    public function test_linked_columns_use_the_price_tier_for_an_in_between_quantity(): void
+    {
+        $data = PriceMatrixContent::defaults();
+        $data['option_groups'] = [];
+        $data['variants'] = [[
+            'selections' => [],
+            'price_rules' => ['size50' => 10, 'size75' => 11],
+            'rows' => array_map(fn (int $quantity) => [
+                'quantity' => $quantity,
+                'prices' => ['size50' => '99', 'size100' => '42'],
+            ], [1, 5, 10, 20, 30, 50, 70]),
+        ]];
+        $data = PriceMatrixContent::normalize($data);
+        $pricing = ['price_display_type' => 'without_tax', 'product_rules' => [
+            ['id' => 10, 'tiers' => [
+                ['quantity' => 50, 'unit_price' => 424, 'unit_price_with_tax' => 466],
+                ['quantity' => 1, 'unit_price' => 1031, 'unit_price_with_tax' => 1134],
+                ['quantity' => 10, 'unit_price' => 557, 'unit_price_with_tax' => 612],
+            ]],
+            ['id' => 11, 'tiers' => [
+                ['quantity' => 5, 'max_quantity' => 9, 'unit_price' => 18000, 'unit_price_with_tax' => 19800],
+                ['quantity' => 10, 'unit_price' => 656, 'unit_price_with_tax' => 721],
+            ]],
+        ]];
+
+        $rows = array_column(PriceMatrixContent::forDisplay($data, $pricing)['variants'][0]['rows'], 'prices');
+        $this->assertSame(['1031', '1031', '557', '557', '557', '424', '424'], array_column($rows, 'size50'));
+        $this->assertSame([null, null, '656', '656', '656', '656', '656'], array_column($rows, 'size75'));
+        $this->assertSame(array_fill(0, 7, '42'), array_column($rows, 'size100'));
+
+        $data['tax_display'] = 'with_tax';
+        $rows = array_column(PriceMatrixContent::forDisplay($data, $pricing)['variants'][0]['rows'], 'prices');
+        $this->assertSame(['1134', '1134', '612', '612', '612', '466', '466'], array_column($rows, 'size50'));
+
+        $data['tax_display'] = 'both';
+        $data = PriceMatrixContent::normalize($data);
+        $rows = array_column(PriceMatrixContent::forDisplay($data, $pricing)['variants'][0]['rows'], 'prices');
+        $this->assertSame("1,134\n1,031(税抜)", $rows[1]['size50']);
+        $this->assertSame("612\n557(税抜)", $rows[3]['size50']);
+        $this->assertNull($rows[1]['size75']);
+        $this->assertSame('42', $rows[1]['size100']);
+
+        $html = view('products.partials.price-matrix', ['content' => $data, 'orderPricing' => $pricing, 'blockId' => 'qa'])->render();
+        $this->assertStringContainsString("<td>1,134\n1,031(税抜)</td>", $html);
     }
 
     public function test_legacy_matrix_upgrade_preserves_all_prices_and_ids(): void

@@ -36,6 +36,9 @@
                         </a>
                         <figcaption>
                             <div class="ag-price">{{ \App\Support\AttachmentGalleryContent::formatPrice($item['price'] ?? null) }}</div>
+                            @if(!empty($item['secondary_price']))
+                                <div class="ag-secondary-price">{{ \App\Support\AttachmentGalleryContent::formatPrice($item['secondary_price']) }}</div>
+                            @endif
                             @if($gallery['zoom_label'] !== '')<button type="button" class="ag-zoom" data-ag-zoom>{{ $gallery['zoom_label'] }}</button>@endif
                         </figcaption>
                     </figure>

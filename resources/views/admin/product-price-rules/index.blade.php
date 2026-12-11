@@ -31,7 +31,7 @@
                         <select id="filter-product" name="product" class="form-control">
                             <option value="">All</option>
                             @foreach ($productOptions as $product)
-                                <option value="{{ $product->id }}" @selected($filters['product'] === (string) $product->id)>{{ $product->name }}</option>
+                                <option value="{{ $product->id }}" @selected($filters['product'] === (string) $product->id)>{{ $product->name }} | {{ $product->product_code ?: $product->slug }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -75,9 +75,11 @@
                                     </td>
                                     <td>{{ $rule->rule_name }}</td>
                                     <td>
-                                        @foreach ($rule->conditions as $condition)
+                                        @forelse ($rule->conditions as $condition)
                                             <span class="badge badge-light border mr-1 mb-1">{{ $condition->productOption?->option_name ?? '-' }}</span>
-                                        @endforeach
+                                        @empty
+                                            <span class="badge badge-light border">All options</span>
+                                        @endforelse
                                     </td>
                                     <td>{{ number_format((float) $rule->tax_rate, 2) }}%</td>
                                     <td>{{ $rule->tiers_count }}</td>

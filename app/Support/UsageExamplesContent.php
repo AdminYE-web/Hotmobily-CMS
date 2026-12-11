@@ -11,6 +11,7 @@ class UsageExamplesContent
         return [
             'title' => '利用事例', 'description' => '',
             'columns' => 2, 'mobile_columns' => 1,
+            'appearance' => 'cards',
             'zoom_label' => '📷クリックすると拡大します', 'items' => [],
         ];
     }
@@ -20,6 +21,7 @@ class UsageExamplesContent
         $data = array_replace(self::defaults(), $input);
         Validator::make($data, [
             'columns' => ['required', 'integer', 'in:1,2,3,4'],
+            'appearance' => ['required', 'in:cards,showcase'],
             'items' => ['present', 'array', 'max:100'],
             'items.*' => ['required', 'array'],
             'items.*.date' => ['nullable', 'date_format:Y-m-d'],
@@ -37,6 +39,7 @@ class UsageExamplesContent
         $gallery = AttachmentGalleryContent::normalize($galleryInput);
         $clean = array_intersect_key($gallery, self::defaults());
         $clean['columns'] = (int) $data['columns'];
+        $clean['appearance'] = $data['appearance'];
         $sanitizer = new RichTextSanitizer;
         $clean['items'] = array_map(static function (array $item, array $original) use ($sanitizer): array {
             unset($item['price']);

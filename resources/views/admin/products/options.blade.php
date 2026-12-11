@@ -26,7 +26,25 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('admin.products.options.update', $product) }}">
+        <details id="option-dependencies" class="manage-options-accordion mb-4">
+            <summary>
+                <span class="manage-options-accordion-title">Option Dependencies ({{ $dependencies->count() }})</span>
+                <span class="manage-options-accordion-description">Configure what happens when a customer selects an option on this product.</span>
+            </summary>
+            <div class="manage-options-accordion-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                    <a href="{{ route('admin.option-dependencies.index') }}">View all rules</a>
+                    @if($canCreateDependency)
+                        <a href="{{ route('admin.option-dependencies.create', ['product' => $product->id]) }}" class="btn btn-outline-primary">+ Add Option Dependency</a>
+                    @else
+                        <small class="text-muted">Assign and save an option before adding a rule.</small>
+                    @endif
+                </div>
+                @include('admin.option-dependencies.table', ['dependencyOffset' => 0, 'dependencyProduct' => $product])
+            </div>
+        </details>
+
+        <form id="manage-product-options" method="POST" action="{{ route('admin.products.options.update', $product) }}">
             @csrf
             @method('PUT')
 
@@ -61,6 +79,7 @@
                                     <div class="summary-config-panel-body">
                                         <div class="d-flex justify-content-end mb-2">
                                             <button id="generate-preview-summary" type="button" class="btn btn-sm btn-outline-primary">+ Generate List</button>
+                                            <button id="add-preview-custom-row" type="button" class="btn btn-sm btn-outline-secondary ml-2">+ Add Custom Row</button>
                                         </div>
                                         <div class="summary-choice-heading">
                                     <strong>Available option fields</strong>
@@ -128,6 +147,28 @@
                                         <input type="hidden" name="pdf_summary_field_keys_present" value="1">
                                         <div id="pdf-summary-option-choices" class="summary-option-choices"></div>
                                         <div id="pdf-summary-groups" class="summary-groups"></div>
+                                    </div>
+                                </details>
+                                <details class="summary-config-panel manage-options-accordion">
+                                    <summary>
+                                        <span class="manage-options-accordion-title">PDF export - Production charges</span>
+                                        <span class="manage-options-accordion-description">Choose which option charges appear in the PDF price table and in what order.</span>
+                                    </summary>
+                                    <div class="summary-config-panel-body">
+                                        <label for="pdf-price-summary-mode">Price fields</label>
+                                        <select id="pdf-price-summary-mode" name="pdf_price_summary_mode" class="form-control form-control-sm mb-2" style="max-width:360px">
+                                            <option value="specification" @selected($product->pdf_price_summary_fields === null)>Use Product specification fields</option>
+                                            <option value="custom" @selected($product->pdf_price_summary_fields !== null)>Choose price fields separately</option>
+                                        </select>
+                                        <p class="text-muted small mb-2">The base product price and totals are included automatically. Leave a display name blank to use the group name or the selected option name for attachments and backing cards.</p>
+                                        <div id="pdf-price-summary-editor" @if ($product->pdf_price_summary_fields === null) hidden @endif>
+                                            <div class="d-flex justify-content-end mb-2">
+                                                <button id="generate-pdf-price-summary" type="button" class="btn btn-sm btn-outline-primary">+ Generate List</button>
+                                            </div>
+                                            <div class="summary-choice-heading"><strong>Available price fields</strong></div>
+                                            <div id="pdf-price-summary-option-choices" class="summary-option-choices"></div>
+                                            <div id="pdf-price-summary-groups" class="summary-groups"></div>
+                                        </div>
                                     </div>
                                 </details>
                             </div>
@@ -332,10 +373,18 @@ HTML;
                 </aside>
             </div>
         </form>
+        <template id="zero-quantity-option-picker-template">
+            @include('admin.partials.searchable-select', [
+                'selectId' => '__ZERO_QUANTITY_SELECT__',
+                'labelId' => '__ZERO_QUANTITY_SELECT__-label',
+                'searchLabel' => 'Search zero-quantity options by name or code',
+            ])
+        </template>
     </div>
 @endsection
 
 @push('styles')
+    <link rel="stylesheet" href="{{ asset('admin/css/searchable-select.css') }}?v={{ filemtime(public_path('admin/css/searchable-select.css')) }}">
     <style>
         .product-options-manager { max-width: 1500px; }
         .step-tabs { display: flex; flex-wrap: wrap; gap: .7rem; }
@@ -353,24 +402,47 @@ HTML;
         .step-content-body { padding: 1rem; }
         .option-group-card { border: 1px solid #dce1e9; border-radius: .75rem; margin-bottom: 1rem; overflow: hidden; }
         .option-group-card:last-child { margin-bottom: 0; }
+        .option-group-card .admin-searchable-dropdown { position: static; margin-top: .25rem; }
         .option-group-card.is-dragging { opacity: .45; }
         .option-group-header { display: flex; align-items: center; gap: .75rem; padding: 1rem; background: #f8f9fc; border-bottom: 1px solid #e3e7ee; }
         .option-group-handle { cursor: grab; border: 1px solid #d9dee7; border-radius: .45rem; background: #fff; color: #728096; padding: .25rem .48rem; line-height: 1; }
         .option-group-title { flex: 1; min-width: 0; }
         .option-group-title strong { display: block; font-size: 1.02rem; }
+        .option-group-toggle { display: flex; align-items: center; gap: .65rem; border: 0; background: transparent; color: inherit; padding: .2rem 0; text-align: left; cursor: pointer; }
+        .option-group-toggle:focus-visible { outline: 2px solid #2674d9; outline-offset: 3px; border-radius: .2rem; }
+        .option-group-toggle::before { content: ''; width: .5rem; height: .5rem; flex: none; border: solid #728096; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+        .option-group-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+        .option-group-card:not(.is-expanded) .option-group-header { border-bottom: 0; }
         .option-group-meta { color: #7a8797; font-size: .8rem; }
         .option-group-actions { display: flex; gap: .35rem; align-items: center; }
         .move-step-select { width: 155px; }
         .option-group-options { padding: .85rem 1rem 1rem; }
+        .og-preset-picker { flex: 1 1 230px; min-width: 0; }
+        .og-preset-picker[open] { flex-basis: 100%; }
+        .og-preset-picker > summary { cursor: pointer; height: auto; overflow-wrap: anywhere; }
+        .og-preset-menu { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr); gap: .75rem; }
+        .og-preset-list, .og-preset-example { min-width: 0; max-height: 320px; overflow: auto; }
+        .og-preset-list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+        .og-preset-list button:hover, .og-preset-list button:focus-visible, .og-preset-list button[aria-pressed="true"] { background: #e8f2ff; }
+        .og-preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); gap: .5rem; }
+        .og-preview-card { border: 1px solid #dce1e9; border-radius: .5rem; padding: .45rem; text-align: center; overflow-wrap: anywhere; }
+        .og-preview-card--default { border-color: #e5a522; background: #fff9e9; }
+        .og-preview-card img, .og-preview-swatch { display: block; width: 100%; max-width: 100px; aspect-ratio: 1; object-fit: contain; margin: 0 auto .35rem; }
+        @media (max-width: 575px) {
+            .og-preset-menu { grid-template-columns: minmax(0, 1fr); }
+            .og-preset-list { max-height: 140px; }
+        }
         .option-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(140px, 1.5fr) auto; gap: .75rem; align-items: center; padding: .7rem .25rem; border-bottom: 1px solid #edf0f4; cursor: grab; transition: opacity .16s ease, transform .16s ease; }
         .option-row:last-child { border-bottom: 0; }
         .option-row.is-dragging { opacity: .45; }
         .option-row-placeholder { height: 0; margin: 0; border-top: 0 solid #2674d9; background: rgba(38, 116, 217, .08); opacity: 0; pointer-events: none; transition: height .16s ease, margin .16s ease, border-width .16s ease, opacity .16s ease; }
         .option-row-placeholder.is-visible { height: 10px; margin: .2rem 0; border-top-width: 3px; opacity: 1; }
         .option-row-handle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: .4rem; padding: 0; border: 1px solid #d9dee7; border-radius: .35rem; background: #fff; color: #728096; cursor: grab; line-height: 1; vertical-align: middle; }
+        .option-row-thumbnail { width: 40px; height: 40px; margin-inline: .3rem; border: 1px solid #d9dee7; border-radius: .25rem; background: #fff; object-fit: contain; vertical-align: middle; }
         .option-settings { grid-column: 1 / -1; display: grid; grid-template-columns: 120px 120px minmax(180px, 1fr) repeat(3, minmax(110px, 1fr)); gap: .75rem; align-items: end; padding: .8rem; border: 1px solid #dce1e9; border-radius: .6rem; background: #f7f9fc; }
         .option-settings label { margin: 0; font-size: .83rem; font-weight: 600; }
         .option-settings .form-control { min-width: 0; }
+        .option-settings .option-remark-text { grid-column: 1 / -1; }
         .option-color { width: 20px; height: 20px; border: 1px solid #c8ced8; border-radius: 50%; display: inline-block; vertical-align: middle; margin-right: .35rem; }
         .available-group { width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e8ebf0; background: #fff; padding: .8rem .7rem; cursor: pointer; }
         .available-group:hover { background: #f4f8ff; }
@@ -398,6 +470,8 @@ HTML;
         .summary-step-control label { flex: 0 0 auto; font-size: .85rem; font-weight: 600; }
         .summary-step-control select { max-width: 280px; }
         .summary-choice-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .75rem; margin-top: .75rem; }
+        .summary-choice-search { max-width: 340px; margin-top: .5rem; }
+        .summary-option-choice[hidden], .summary-choice-no-results[hidden] { display: none !important; }
         .summary-option-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .45rem; max-width: 850px; margin-top: .45rem; }
         .summary-option-choice { display: flex; align-items: flex-start; gap: .5rem; padding: .55rem .7rem; border: 1px solid #dce1e9; border-radius: .45rem; background: #fff; cursor: pointer; }
         .summary-option-choice:hover { border-color: #8cb4ee; background: #f6f9ff; }
@@ -439,10 +513,14 @@ HTML;
 @endpush
 
 @push('scripts')
+    <script src="{{ asset('admin/js/searchable-select.js') }}?v={{ filemtime(public_path('admin/js/searchable-select.js')) }}"></script>
     <script src="{{ asset('admin/js/option-group-presets.js') }}?v={{ filemtime(public_path('admin/js/option-group-presets.js')) }}"></script>
     <script src="{{ asset('admin/js/option-order-drag.js') }}?v={{ filemtime(public_path('admin/js/option-order-drag.js')) }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            if (window.location.hash === '#option-dependencies') {
+                document.getElementById('option-dependencies').open = true;
+            }
             const textarea = document.getElementById('complete_head_text');
             const Editor = window.CKEDITOR && window.CKEDITOR.ClassicEditor;
             let completeHeadEditor = null;
@@ -557,7 +635,7 @@ HTML;
 
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 
-            class ProductNoticeUploadAdapter {
+            class ProductOptionTextUploadAdapter {
                 constructor(loader) {
                     this.loader = loader;
                     this.controller = new AbortController();
@@ -592,11 +670,12 @@ HTML;
                 }
             }
 
-            Editor.create(textarea, {
+            const createOptionTextEditor = source => Editor.create(source, {
                 licenseKey: 'GPL',
                 toolbar: {
                     items: [
-                        'heading', '|', 'bold', 'italic', 'link',
+                        'heading', '|', 'bold', 'italic',
+                        ...(source.matches('[data-og-help-text]') ? ['fontColor'] : []), 'link',
                         'bulletedList', 'numberedList', '|',
                         'uploadImage', 'blockQuote', 'insertTable', 'horizontalLine', '|',
                         'undo', 'redo',
@@ -637,10 +716,15 @@ HTML;
                     'CaseChange',
                 ],
             }).then(function (editor) {
-                noticeEditor = editor;
                 editor.plugins.get('FileRepository').createUploadAdapter = function (loader) {
-                    return new ProductNoticeUploadAdapter(loader);
+                    return new ProductOptionTextUploadAdapter(loader);
                 };
+                return editor;
+            });
+
+            window.OptionGroupPresets.createHelpEditor = createOptionTextEditor;
+            createOptionTextEditor(textarea).then(function (editor) {
+                noticeEditor = editor;
             }).catch(function (error) {
                 console.error('Product Notice CKEditor error:', error);
             });
@@ -651,15 +735,44 @@ HTML;
 @push('scripts')
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            document.getElementById('manage-product-options').addEventListener('formdata', function (event) {
+                const formData = event.formData;
+                const payload = Object.create(null);
+                const fieldNames = new Set();
+
+                // Keep the native submit and redirect, but send the settings in one field to avoid PHP's max_input_vars.
+                for (const [name, value] of formData) {
+                    if (name === '_token' || name === '_method') continue;
+
+                    const path = name.replace(/\]/g, '').split('[');
+                    const key = path.pop();
+                    let target = payload;
+                    for (let index = 0; index < path.length; index++) {
+                        target = target[path[index]] ??= (index === path.length - 1 && key === '' ? [] : Object.create(null));
+                    }
+                    if (key === '') target.push(value);
+                    else target[key] = value;
+                    fieldNames.add(name);
+                }
+
+                fieldNames.forEach(name => formData.delete(name));
+                formData.set('settings_payload', JSON.stringify(payload));
+            });
+
             const groups = @json($optionGroups);
+            const summarySearchAliases = @json($summarySearchAliases ?? []);
+            const summaryDefaultLabels = @json($summaryDefaultLabels ?? []);
             let selectedIds = @json($selectedIds).map(Number);
             let selectedGroupSteps = @json($selectedGroupSteps);
             let summaryFieldKeys = @json($summaryFieldKeys);
             let previewSummaryFieldKeys = @json($previewSummaryFieldKeys);
+            const previewSummaryCustomRows = @json($product->preview_summary_custom_rows ?? []);
             let priceSummaryFieldKeys = @json($priceSummaryFieldKeys);
             let confirmPriceSummaryFieldKeys = @json($confirmPriceSummaryFieldKeys);
             let completePriceSummaryFieldKeys = @json($completePriceSummaryFieldKeys);
             let pdfSummaryFieldKeys = @json($pdfSummaryFieldKeys);
+            const pdfPriceSummaryFields = @json($product->pdf_price_summary_fields ?? []);
+            let pdfPriceSummaryFieldKeys = pdfPriceSummaryFields.map(field => field.key);
             let confirmSummaryFieldKeys = @json($confirmSummaryFieldKeys);
             let completeSummaryFieldKeys = @json($completeSummaryFieldKeys);
             let adminOrderDetailSummaryFieldKeys = @json($adminOrderDetailSummaryFieldKeys ?? []);
@@ -684,6 +797,7 @@ HTML;
             let draggingConfirmPriceSummaryKey = null;
             let draggingCompletePriceSummaryKey = null;
             let draggingPdfSummaryKey = null;
+            let draggingPdfPriceSummaryKey = null;
             let draggingConfirmSummaryKey = null;
             let draggingCompleteSummaryKey = null;
             let draggingAdminOrderDetailSummaryKey = null;
@@ -692,6 +806,7 @@ HTML;
 
             const stepTabs = document.getElementById('step-tabs');
             const assigned = document.getElementById('assigned-groups');
+            const expandedOptionGroups = new Set();
             const available = document.getElementById('available-groups');
             const search = document.getElementById('option-group-search');
             const summaryStepSelect = document.getElementById('summary-step-key');
@@ -707,6 +822,8 @@ HTML;
             const completePriceSummaryGroups = document.getElementById('complete-price-summary-groups');
             const pdfSummaryOptionChoices = document.getElementById('pdf-summary-option-choices');
             const pdfSummaryGroups = document.getElementById('pdf-summary-groups');
+            const pdfPriceSummaryGroups = document.getElementById('pdf-price-summary-groups');
+            const pdfPriceSummaryMode = document.getElementById('pdf-price-summary-mode');
             const confirmSummaryOptionChoices = document.getElementById('confirm-summary-option-choices');
             const confirmSummaryGroups = document.getElementById('confirm-summary-groups');
             const completeSummaryOptionChoices = document.getElementById('complete-summary-option-choices');
@@ -746,13 +863,14 @@ HTML;
                 captureSummarySources();
                 previewSummaryGroups?.querySelectorAll('[data-summary-field-label-key]').forEach(function (input) {
                     const field = summaryFieldForKey(input.dataset.summaryFieldLabelKey);
-                    if (field) field.option
-                        ? field.option.preview_summary_label = input.value
-                        : field.group.preview_summary_label = input.value;
+                    if (!field) return;
+                    if (field.custom) field.custom.label = input.value;
+                    else if (field.option) field.option.preview_summary_label = input.value;
+                    else field.group.preview_summary_label = input.value;
                 });
                 summaryGroups?.querySelectorAll('[data-summary-field-label-key]').forEach(function (input) {
                     const field = summaryFieldForKey(input.dataset.summaryFieldLabelKey);
-                    if (field) field.option
+                    if (field && !field.custom) field.option
                         ? field.option.summary_label = input.value
                         : field.group.summary_label = input.value;
                 });
@@ -842,6 +960,10 @@ HTML;
 
             const summaryFieldForKey = function (fieldKey) {
                 const key = String(fieldKey);
+                if (key.startsWith('preview-custom-')) {
+                    const custom = previewSummaryCustomRows.find(row => row.key === key);
+                    return custom ? { key, group: null, option: null, custom } : null;
+                }
                 if (key.startsWith('custom-') || key.startsWith('confirm-custom-') || key.startsWith('complete-custom-')) {
                     const customRows = key.startsWith('confirm-custom-')
                         ? confirmSummaryCustomRows
@@ -899,6 +1021,14 @@ HTML;
                     const maxInput = document.querySelector(`input[name="quantity_limits[${group.id}][max]"]`);
                     if (minInput) group.quantity_min = minInput.value;
                     if (maxInput) group.quantity_max = maxInput.value;
+                    if (group.display_type === 'option_quantity') {
+                        const fields = document.querySelectorAll(`[name^="option_quantity_settings[${group.id}]"]`);
+                        if (fields.length) group.option_quantity = Object.fromEntries(Array.from(fields, field => [field.dataset.optionQuantitySetting, field.value]));
+                    }
+                    for (const key of ['help_text', 'remark_text']) {
+                        const input = document.querySelector(`textarea[name="option_group_text[${group.id}][${key}]"]`);
+                        if (input) group[key] = input.value;
+                    }
                     group.options.forEach(function (option) {
                         const selected = document.querySelector(`input[name="option_ids[${group.id}][]"][value="${option.id}"]`);
                         if (!selected) return;
@@ -909,11 +1039,40 @@ HTML;
                         option.min_qty = document.querySelector(`input[name="option_config[${option.id}][min_qty]"]`)?.value || '';
                         option.max_qty = document.querySelector(`input[name="option_config[${option.id}][max_qty]"]`)?.value || '';
                         option.exact_qty = document.querySelector(`input[name="option_config[${option.id}][exact_qty]"]`)?.value || '';
+                        option.remark_text = document.querySelector(`textarea[name="option_config[${option.id}][remark_text]"]`)?.value || '';
                     });
                 });
             };
 
             const optionRows = function (group) {
+                if (group.display_type === 'option_quantity') {
+                    const settings = group.option_quantity ?? {};
+                    const candidates = groups.filter(candidate => selectedIds.includes(Number(candidate.id))
+                        && !['quantity_input', 'option_quantity', 'switch'].includes(candidate.display_type) && candidate.options.length);
+                    const source = candidates.find(candidate => Number(candidate.id) === Number(settings.group_id));
+                    const zeroOptionId = `zero-quantity-option-${group.id}`;
+                    const picker = document.getElementById('zero-quantity-option-picker-template').innerHTML
+                        .replaceAll('__ZERO_QUANTITY_SELECT__', zeroOptionId);
+                    const field = (key, label, options) => `<label class="col-md-6">${label}
+                        <select class="form-control form-control-sm" name="option_quantity_settings[${group.id}][${key}]" data-option-quantity-setting="${key}" ${key === 'group_id' ? 'required' : ''}>${options}</select></label>`;
+                    const option = (id, label, selected) => `<option value="${id}" ${Number(id) === Number(selected) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+                    const number = (name, key, label, value) => `<label class="col-md-4">${label}
+                        <input type="number" min="1" max="10000" step="1" class="form-control form-control-sm" name="${name}[${group.id}][${key}]" ${name === 'option_quantity_settings' ? 'data-option-quantity-setting="default"' : ''} value="${escapeHtml(value)}"></label>`;
+                    return `<div class="form-row">
+                        ${field('group_id', 'Linked option group', option('', 'Choose an assigned group') + candidates.map(candidate => option(candidate.id, candidate.group_name, settings.group_id)).join(''))}
+                        <div class="col-md-6 mb-2">
+                            <label id="${zeroOptionId}-label" for="${zeroOptionId}">Zero-quantity option</label>
+                            <select id="${zeroOptionId}" class="form-control form-control-sm" name="option_quantity_settings[${group.id}][none_option_id]" data-option-quantity-setting="none_option_id" data-searchable-include-empty>
+                                ${option('', 'No zero-quantity option')}${(source?.options ?? []).map(item => option(item.id, [item.option_name, item.option_code].filter(Boolean).join(' | '), settings.none_option_id)).join('')}
+                            </select>
+                            ${picker}
+                        </div>
+                        </div><div class="form-row">
+                        ${number('quantity_limits', 'min', 'Minimum per product', group.quantity_min ?? 1)}
+                        ${number('quantity_limits', 'max', 'Maximum per product', group.quantity_max ?? 10)}
+                        ${number('option_quantity_settings', 'default', 'Default per product', settings.default ?? 1)}
+                        </div>`;
+                }
                 if (group.display_type === 'quantity_input') {
                     return `<div class="text-muted small py-2">This group renders a product-quantity field. Product Options are not required.</div>
                         <div class="form-row mt-2">
@@ -930,6 +1089,9 @@ HTML;
                     const detail = option.option_detail
                         ? `<span class="text-muted small">${escapeHtml(option.option_detail)}</span>`
                         : '<span class="text-muted small">-</span>';
+                    const thumbnail = option.preview_image_url
+                        ? `<img class="option-row-thumbnail" src="${escapeHtml(option.preview_image_url)}" alt="" width="40" height="40" loading="lazy" draggable="false">`
+                        : '';
                     const ruleOptions = [
                         ['no_limit', 'No limit'],
                         ['minimum_only', 'Minimum only'],
@@ -942,7 +1104,7 @@ HTML;
 
                     return `<div class="option-row" draggable="true" data-group-id="${group.id}" data-option-id="${option.id}">
                         <div>
-                            <button type="button" class="option-row-handle" title="Drag to reorder" aria-label="Drag to reorder">&#9776;</button><label class="mb-0"><input type="checkbox" name="option_ids[${group.id}][]" value="${option.id}" ${option.is_selected ? 'checked' : ''}> <strong>${escapeHtml(option.option_name)}</strong></label>
+                            <button type="button" class="option-row-handle" title="Drag to reorder" aria-label="Drag to reorder">&#9776;</button><label class="mb-0"><input type="checkbox" name="option_ids[${group.id}][]" value="${option.id}" ${option.is_selected ? 'checked' : ''}> ${thumbnail}<strong>${escapeHtml(option.option_name)}</strong></label>
                             <code class="small ml-1">${escapeHtml(option.option_code)}</code>
                         </div>
                         <div>${detail}</div>
@@ -954,6 +1116,7 @@ HTML;
                             <label>Min Qty<input type="number" min="0" name="option_config[${option.id}][min_qty]" value="${escapeHtml(option.min_qty)}" class="form-control form-control-sm mt-1"></label>
                             <label>Max Qty<input type="number" min="0" name="option_config[${option.id}][max_qty]" value="${escapeHtml(option.max_qty)}" class="form-control form-control-sm mt-1"></label>
                             <label>Exact Qty<input type="number" min="0" name="option_config[${option.id}][exact_qty]" value="${escapeHtml(option.exact_qty)}" class="form-control form-control-sm mt-1"></label>
+                            <label class="option-remark-text">Remark Text<textarea name="option_config[${option.id}][remark_text]" maxlength="2000" rows="2" class="form-control form-control-sm mt-1" placeholder="Shown below this option on the product page">${escapeHtml(option.remark_text)}</textarea></label>
                         </div>
                     </div>`;
                 }).join('');
@@ -1157,12 +1320,28 @@ HTML;
             };
 
             const summaryListConfig = function (mode) {
+                if (mode === 'pdf-price') {
+                    return {
+                        getKeys: function () { return pdfPriceSummaryFieldKeys; },
+                        setKeys: function (keys) { pdfPriceSummaryFieldKeys = keys; },
+                        container: pdfPriceSummaryGroups,
+                        choices: document.getElementById('pdf-price-summary-option-choices'),
+                        labelProperty: 'pdf_price_summary_label',
+                        keysInputName: 'pdf_price_summary_field_keys[]',
+                        labelsInputName: 'pdf_price_summary_field_labels',
+                        labelDataAttribute: 'data-summary-field-label-key',
+                        choiceDataAttribute: 'data-pdf-price-summary-choice-key',
+                        removeClass: 'btn-remove-pdf-price-summary-field',
+                        emptyMessage: 'Select option charges above to include them in the PDF.',
+                    };
+                }
                 const isPreview = mode === true || mode === 'preview';
 
                 if (isPreview) {
                     return {
                         isPreview: true,
                         isPrice: false,
+                        isCustom: true,
                         getKeys: function () { return previewSummaryFieldKeys; },
                         setKeys: function (keys) { previewSummaryFieldKeys = keys; },
                         container: previewSummaryGroups,
@@ -1374,7 +1553,7 @@ HTML;
                     choiceDataAttribute: 'data-summary-choice-key',
                     rowDataAttribute: 'data-summary-field-key',
                     removeClass: 'btn-remove-summary-field',
-                    emptyMessage: 'No product specification items yet. Select fields above or click Generate List.',
+                    emptyMessage: 'No option fields selected. Choose fields above or click Generate List.',
                 };
             };
 
@@ -1398,19 +1577,39 @@ HTML;
                     .filter(Boolean);
             };
 
+            const summaryChoicesForMode = function (mode) {
+                const optionFields = availableSummaryFields();
+                if (mode === 'pdf-price') {
+                    return optionFields.filter(field => field.group.display_type !== 'quantity_input');
+                }
+                if (mode !== false) return optionFields;
+
+                return optionFields.concat(previewSummaryFieldKeys
+                    .filter(key => key.startsWith('preview-custom-'))
+                    .map(summaryFieldForKey).filter(Boolean));
+            };
+
             const renderOptionSummaryList = function (mode) {
                 const config = summaryListConfig(mode);
+                const customType = config.isPreview ? 'preview' : (config.isConfirm ? 'confirm' : (config.isComplete ? 'complete' : 'pdf'));
                 captureSummaryLabels();
                 const keys = config.getKeys().filter(function (fieldKey) {
                     const field = summaryFieldForKey(fieldKey);
                     if (!field) return false;
-                    if (field.custom) return config.isCustom === true;
+                    if (field.custom) return mode === false
+                        ? previewSummaryFieldKeys.includes(fieldKey) && fieldKey.startsWith('preview-custom-')
+                        : config.isCustom === true;
 
                     return selectedIds.includes(Number(field.group.id))
+                        && (mode !== 'pdf-price' || field.group.display_type !== 'quantity_input')
                         && (!field.option || field.group.display_type === 'switch')
                         && (!field.option || field.option.is_selected !== false);
                 });
                 config.setKeys(keys);
+                if (config.isPreview) {
+                    renderOptionSummaryChoices(false);
+                    renderOptionSummaryList(false);
+                }
 
                 if (!keys.length) {
                     config.container.innerHTML = '<div class="summary-empty">' + config.emptyMessage + '</div>';
@@ -1420,8 +1619,9 @@ HTML;
                 config.container.innerHTML = keys.map(function (fieldKey, index) {
                     const field = summaryFieldForKey(fieldKey);
                     if (!field) return '';
-                    const itemName = field.custom
-                        ? (config.isConfirm ? 'Custom Confirm row' : (config.isComplete ? 'Custom Complete row' : 'Custom PDF row'))
+                    const inherited = mode === false && field.custom;
+                    const itemName = inherited ? (field.custom.label || 'Custom Preview row') : field.custom
+                        ? (config.isPreview ? 'Custom Preview row' : (config.isConfirm ? 'Custom Confirm row' : (config.isComplete ? 'Custom Complete row' : 'Custom PDF row')))
                         : (field.option ? field.option.option_name : field.group.group_name);
                     const itemCode = field.custom ? 'custom' : (field.option ? field.option.option_code : field.group.group_code);
                     const parentName = field.option ? field.group.group_name : '';
@@ -1431,17 +1631,20 @@ HTML;
                         : (field.option
                             ? (field.option[config.labelProperty] || field.option.option_name)
                             : (field.group[config.labelProperty] || field.group.group_name));
-                    const labelValue = field.custom
-                        ? currentLabel
-                        : (currentLabel === defaultLabel ? '' : currentLabel);
-                    const customEditor = field.custom
+                    const labelValue = mode === 'pdf-price'
+                        ? ((field.option ?? field.group)[config.labelProperty] ?? '')
+                        : (field.custom || currentLabel !== defaultLabel ? currentLabel : '');
+                    const customEditor = inherited
+                        ? '<div class="text-break" style="white-space:pre-wrap">' + escapeHtml(field.custom.content || '') + '</div>'
+                            + '<small class="text-muted">Edit in Preview summary (top).</small>'
+                        : field.custom
                         ? '<label class="summary-label-editor summary-custom-editor">'
                             + '<span>Heading</span>'
-                            + '<input type="text" name="' + (config.isConfirm ? 'confirm_summary_custom_rows' : (config.isComplete ? 'complete_summary_custom_rows' : 'pdf_summary_custom_rows')) + '[' + escapeHtml(field.key) + '][label]" data-summary-field-label-key="' + escapeHtml(field.key) + '" data-' + (config.isConfirm ? 'confirm' : (config.isComplete ? 'complete' : 'pdf')) + '-custom-label-key="' + escapeHtml(field.key) + '" value="' + escapeHtml(currentLabel) + '" placeholder="Heading" maxlength="255" required>'
+                            + '<input type="text" name="' + customType + '_summary_custom_rows[' + escapeHtml(field.key) + '][label]" data-summary-field-label-key="' + escapeHtml(field.key) + '" data-' + customType + '-custom-label-key="' + escapeHtml(field.key) + '" value="' + escapeHtml(currentLabel) + '" placeholder="Heading" maxlength="255" required>'
                             + '</label>'
                             + '<label class="summary-label-editor summary-custom-editor">'
                             + '<span>Text</span>'
-                            + '<textarea name="' + (config.isConfirm ? 'confirm_summary_custom_rows' : (config.isComplete ? 'complete_summary_custom_rows' : 'pdf_summary_custom_rows')) + '[' + escapeHtml(field.key) + '][content]" data-' + (config.isConfirm ? 'confirm' : (config.isComplete ? 'complete' : 'pdf')) + '-custom-content-key="' + escapeHtml(field.key) + '" rows="3" maxlength="5000" placeholder="' + (config.isConfirm ? 'Text shown on the Confirm page' : (config.isComplete ? 'Text shown on the Complete page' : 'Text shown in the PDF')) + '">' + escapeHtml(field.custom.content || '') + '</textarea>'
+                            + '<textarea name="' + customType + '_summary_custom_rows[' + escapeHtml(field.key) + '][content]" data-' + customType + '-custom-content-key="' + escapeHtml(field.key) + '" rows="3" maxlength="5000" placeholder="' + (config.isPreview ? 'Text shown above the order steps' : (config.isConfirm ? 'Text shown on the Confirm page' : (config.isComplete ? 'Text shown on the Complete page' : 'Text shown in the PDF'))) + '">' + escapeHtml(field.custom.content || '') + '</textarea>'
                             + '</label>'
                         : '<label class="summary-label-editor">'
                             + '<span>Display name</span>'
@@ -1488,15 +1691,19 @@ HTML;
                         if (field.custom) field.custom.label = input.value;
                         else if (field.option) field.option[config.labelProperty] = input.value;
                         else field.group[config.labelProperty] = input.value;
+                        if (config.isPreview && field.custom) {
+                            renderOptionSummaryChoices(false);
+                            renderOptionSummaryList(false);
+                        }
                     });
                 });
                 if (config.isCustom) {
-                    const contentAttribute = config.isConfirm ? 'data-confirm-custom-content-key' : (config.isComplete ? 'data-complete-custom-content-key' : 'data-pdf-custom-content-key');
-                    const contentDatasetKey = config.isConfirm ? 'confirmCustomContentKey' : (config.isComplete ? 'completeCustomContentKey' : 'pdfCustomContentKey');
+                    const contentAttribute = 'data-' + customType + '-custom-content-key';
                     config.container.querySelectorAll('[' + contentAttribute + ']').forEach(function (input) {
                         input.addEventListener('input', function () {
-                            const field = summaryFieldForKey(input.dataset[contentDatasetKey]);
+                            const field = summaryFieldForKey(input.getAttribute(contentAttribute));
                             if (field?.custom) field.custom.content = input.value;
+                            if (config.isPreview) renderOptionSummaryList(false);
                         });
                     });
                 }
@@ -1511,32 +1718,92 @@ HTML;
                 });
             };
 
+            const summaryChoiceFilters = new WeakMap();
+            const normalizeSummarySearch = value => value.normalize('NFKC').toLocaleLowerCase();
+            const summaryChoiceSearchText = function (field) {
+                if (field.custom) return normalizeSummarySearch([field.custom.label, field.custom.content, 'Custom Preview row'].join(' '));
+                const names = [field.group.group_name, field.group.group_code, field.option?.option_name, field.option?.option_code];
+                const labels = Object.entries(field.option ?? field.group)
+                    .filter(([key, value]) => key.endsWith('summary_label') && typeof value === 'string')
+                    .map(([, value]) => value);
+                return normalizeSummarySearch([...names, ...labels, ...(summarySearchAliases[field.key] ?? [])].filter(Boolean).join(' '));
+            };
+            const applyDefaultSummaryLabel = function (field, config) {
+                if (!field || field.custom) return;
+                const target = field.option ?? field.group;
+                const defaultLabel = summaryDefaultLabels[field.key]?.[config.labelProperty];
+                if (target[config.labelProperty] == null && defaultLabel) {
+                    target[config.labelProperty] = defaultLabel;
+                }
+            };
+            const generatedSummaryFields = function (mode) {
+                const config = summaryListConfig(mode);
+                const selected = new Set(config.getKeys());
+                return summaryChoicesForMode(mode).map(field => {
+                    if (!selected.has(field.key)) applyDefaultSummaryLabel(field, config);
+                    return field.key;
+                });
+            };
+            const bindSummaryChoiceFilter = function (choices) {
+                if (summaryChoiceFilters.has(choices)) return summaryChoiceFilters.get(choices);
+
+                const input = document.createElement('input');
+                input.type = 'search';
+                input.className = 'summary-choice-search form-control form-control-sm';
+                input.placeholder = 'Search by name, code, or display name…';
+                input.setAttribute('aria-controls', choices.id);
+                const sectionName = choices.closest('details')?.querySelector(':scope > summary .manage-options-accordion-title')?.textContent.trim();
+                input.setAttribute('aria-label', sectionName ? 'Search fields for ' + sectionName : 'Search summary fields');
+                choices.before(input);
+
+                const empty = document.createElement('p');
+                empty.className = 'summary-choice-no-results small text-muted mt-2 mb-0';
+                empty.setAttribute('role', 'status');
+                empty.textContent = 'No matching fields.';
+                empty.hidden = true;
+                choices.after(empty);
+
+                const filter = function () {
+                    const terms = normalizeSummarySearch(input.value.trim()).split(/\s+/).filter(Boolean);
+                    const items = choices.querySelectorAll('.summary-option-choice');
+                    let visible = 0;
+                    items.forEach(item => {
+                        const field = terms.length ? summaryFieldForKey(item.dataset.summarySearchKey) : null;
+                        const searchText = field ? summaryChoiceSearchText(field) : '';
+                        item.hidden = !terms.every(term => searchText.includes(term));
+                        if (!item.hidden) visible++;
+                    });
+                    input.disabled = items.length === 0;
+                    empty.hidden = items.length === 0 || visible > 0;
+                };
+
+                input.addEventListener('input', filter);
+                input.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
+                });
+                summaryChoiceFilters.set(choices, filter);
+                return filter;
+            };
+
             const renderOptionSummaryChoices = function (mode) {
                 const config = summaryListConfig(mode);
-                const isPreview = mode === true || mode === 'preview';
-                const isPrice = mode === 'price';
-                const isConfirmPrice = mode === 'confirm-price';
-                const isCompletePrice = mode === 'complete-price';
-                const isAdminOrderDetailPrice = mode === 'admin-detail-price';
-                const isAdminOrderDetail = mode === 'admin-detail';
-                const isPdf = mode === 'pdf';
-                const isConfirm = mode === 'confirm';
-                const isComplete = mode === 'complete';
                 if (!config.choices) return;
+                const filter = bindSummaryChoiceFilter(config.choices);
 
-                const fields = availableSummaryFields();
+                const fields = summaryChoicesForMode(mode);
                 if (!fields.length) {
                     config.choices.innerHTML = '<div class="summary-empty">Add an Option Group first to choose summary fields.</div>';
+                    filter();
                     return;
                 }
 
                 config.choices.innerHTML = fields.map(function (field) {
-                    const itemName = field.option ? field.option.option_name : field.group.group_name;
-                    const itemCode = field.option ? field.option.option_code : field.group.group_code;
+                    const itemName = field.custom ? (field.custom.label || 'Custom Preview row') : (field.option ? field.option.option_name : field.group.group_name);
+                    const itemCode = field.custom ? 'custom' : (field.option ? field.option.option_code : field.group.group_code);
                     const parentName = field.option ? field.group.group_name : '';
                     const isChecked = config.getKeys().includes(field.key);
 
-                    return '<label class="summary-option-choice">'
+                    return '<label class="summary-option-choice" data-summary-search-key="' + escapeHtml(field.key) + '">'
                         + '<input type="checkbox" ' + config.choiceDataAttribute + '="' + escapeHtml(field.key) + '"' + (isChecked ? ' checked' : '') + '>'
                         + '<span class="summary-option-choice-content">'
                         + '<strong>' + escapeHtml(itemName) + ' <code class="small ml-1">' + escapeHtml(itemCode) + '</code></strong>'
@@ -1544,15 +1811,17 @@ HTML;
                         + '</span>'
                         + '</label>';
                 }).join('');
+                filter();
 
                 config.choices.querySelectorAll('[' + config.choiceDataAttribute + ']').forEach(function (checkbox) {
                     checkbox.addEventListener('change', function () {
-                        const fieldKey = checkbox.dataset[isPreview
-                            ? 'previewSummaryChoiceKey'
-                            : (isAdminOrderDetailPrice ? 'adminOrderDetailPriceSummaryChoiceKey' : (isAdminOrderDetail ? 'adminOrderDetailSummaryChoiceKey' : (isCompletePrice ? 'completePriceSummaryChoiceKey' : (isConfirmPrice ? 'confirmPriceSummaryChoiceKey' : (isPrice ? 'priceSummaryChoiceKey' : (isPdf ? 'pdfSummaryChoiceKey' : (isComplete ? 'completeSummaryChoiceKey' : (isConfirm ? 'confirmSummaryChoiceKey' : 'summaryChoiceKey'))))))))];
+                        const fieldKey = checkbox.getAttribute(config.choiceDataAttribute);
                         const keys = config.getKeys();
                         if (checkbox.checked) {
-                            if (!keys.includes(fieldKey)) config.setKeys(keys.concat(fieldKey));
+                            if (!keys.includes(fieldKey)) {
+                                applyDefaultSummaryLabel(summaryFieldForKey(fieldKey), config);
+                                config.setKeys(keys.concat(fieldKey));
+                            }
                         } else {
                             config.setKeys(keys.filter(function (key) { return key !== fieldKey; }));
                         }
@@ -1593,30 +1862,83 @@ HTML;
             };
 
             const groupCard = function (group, step, index) {
+                const expanded = expandedOptionGroups.has(String(group.id));
+                const optionsId = `option-group-options-${group.id}`;
+                const allSelected = group.options.every(option => option.is_selected);
                 const stepOptions = steps.map(function (candidate) {
                     return `<option value="${candidate.key}" ${candidate.key === step.key ? 'selected' : ''}>${escapeHtml(candidate.name)}</option>`;
                 }).join('');
 
-                return `<section class="option-group-card" draggable="true" data-group-id="${group.id}" data-step-key="${step.key}">
+                return `<section class="option-group-card${expanded ? ' is-expanded' : ''}" draggable="true" data-group-id="${group.id}" data-step-key="${step.key}">
                     <input type="hidden" name="option_group_ids[]" value="${group.id}">
                     <input type="hidden" name="option_group_steps[${group.id}]" value="${step.key}">
                     <input type="hidden" name="option_group_sort_orders[${group.id}]" value="${index + 1}">
                     <header class="option-group-header">
                         <button type="button" class="option-group-handle" title="Drag to reorder" aria-label="Drag to reorder">&#9776;</button>
-                        <div class="option-group-title"><strong>${escapeHtml(group.group_name)}</strong><div class="option-group-meta"><code>${escapeHtml(group.group_code)}</code> &middot; ${group.options.length} option(s) ${groupFlags(group)}</div></div>
+                        <button type="button" class="option-group-title option-group-toggle" draggable="false" aria-expanded="${expanded}" aria-controls="${optionsId}">
+                            <span><strong>${escapeHtml(group.group_name)}</strong><span class="option-group-meta"><code>${escapeHtml(group.group_code)}</code> &middot; ${group.options.length} option(s) ${groupFlags(group)}</span></span>
+                        </button>
                         <div class="option-group-actions">
                             <select class="form-control form-control-sm move-step-select" data-group-id="${group.id}" aria-label="Move to Step">${stepOptions}</select>
                             <button type="button" class="btn btn-sm btn-outline-secondary btn-move-top" data-group-id="${group.id}" ${index === 0 ? 'disabled' : ''}>move to top</button>
                             <button type="button" class="btn btn-sm btn-outline-danger btn-remove-group" data-group-id="${group.id}">remove</button>
                         </div>
                     </header>
-                    <div class="option-group-options">
-                        ${group.display_type !== 'quantity_input' && group.options.length ? `<div class="mb-2"><button type="button" class="btn btn-sm btn-outline-primary btn-select-all-options" data-group-id="${group.id}">Select all</button></div>` : ''}
+                    <div id="${optionsId}" class="option-group-options" ${expanded ? '' : 'hidden'}>
+                        ${group.display_type !== 'quantity_input' && group.options.length ? `<div class="mb-2"><button type="button" class="btn btn-sm btn-outline-primary btn-select-all-options" data-group-id="${group.id}">${allSelected ? 'Deselect all' : 'Select all'}</button></div>` : ''}
                         ${window.OptionGroupPresets.panel(group)}
                         ${optionRows(group)}
                     </div>
                 </section>`;
             };
+
+            const setOptionGroupExpanded = function (card, expanded) {
+                const id = card.dataset.groupId;
+                if (expanded) expandedOptionGroups.add(id);
+                else expandedOptionGroups.delete(id);
+                card.classList.toggle('is-expanded', expanded);
+                card.querySelector('.option-group-toggle').setAttribute('aria-expanded', String(expanded));
+                card.querySelector('.option-group-options').hidden = !expanded;
+            };
+
+            assigned.addEventListener('click', function (event) {
+                const toggle = event.target.closest('.option-group-toggle');
+                if (!toggle) return;
+                setOptionGroupExpanded(toggle.closest('.option-group-card'), toggle.getAttribute('aria-expanded') !== 'true');
+            });
+
+            assigned.addEventListener('change', function (event) {
+                if (!event.target.matches('input[type="checkbox"][name^="option_ids["]')) return;
+                const card = event.target.closest('.option-group-card');
+                const button = card.querySelector('.btn-select-all-options');
+                button.textContent = card.querySelector('input[name^="option_ids["]:not(:checked)')
+                    ? 'Select all'
+                    : 'Deselect all';
+            });
+
+            let revealingInvalidOption = false;
+            assigned.addEventListener('invalid', function (event) {
+                const card = event.target.closest('.option-group-card');
+                if (!card || revealingInvalidOption) return;
+                revealingInvalidOption = true;
+                queueMicrotask(() => { revealingInvalidOption = false; });
+                activeStepKey = card.dataset.stepKey;
+                renderStepTabs();
+                assigned.querySelectorAll('.step-content').forEach(content => {
+                    content.classList.toggle('is-active', content.dataset.stepKey === activeStepKey);
+                });
+                assigned.closest('.option-steps-accordion').open = true;
+                setOptionGroupExpanded(card, true);
+            }, true);
+
+            assigned.addEventListener('change', function (event) {
+                if (!event.target.matches('[data-option-quantity-setting="group_id"]')) return;
+                captureFormState();
+                const group = groupById(Number(event.target.closest('.option-group-card').dataset.groupId));
+                group.option_quantity.none_option_id = '';
+                render();
+                assigned.querySelector(`[name="option_quantity_settings[${group.id}][group_id]"]`)?.focus();
+            });
 
             const renderAssigned = function () {
                 const stepInputs = steps.map(function (step) {
@@ -1639,16 +1961,19 @@ HTML;
                 }).join('');
 
                 assigned.querySelectorAll('.option-group-card').forEach(bindDragEvents);
+                assigned.querySelectorAll('[data-option-quantity-setting="none_option_id"]').forEach(window.bindAdminSearchableSelect);
                 assigned.querySelectorAll('.option-row').forEach(bindOptionDragEvents);
                 assigned.querySelectorAll('.btn-select-all-options').forEach(function (button) {
                     button.addEventListener('click', function () {
                         captureFormState();
                         const group = groupById(Number(button.dataset.groupId));
                         if (!group) return;
+                        const selectAll = !group.options.every(option => option.is_selected);
                         group.options.forEach(function (option) {
-                            option.is_selected = true;
+                            option.is_selected = selectAll;
                         });
                         render();
+                        assigned.querySelector(`.btn-select-all-options[data-group-id="${group.id}"]`)?.focus();
                     });
                 });
                 assigned.querySelectorAll('.btn-remove-group').forEach(function (button) {
@@ -1656,6 +1981,7 @@ HTML;
                         captureFormState();
                         const groupId = Number(button.dataset.groupId);
                         selectedIds = selectedIds.filter(function (id) { return Number(id) !== groupId; });
+                        expandedOptionGroups.delete(String(groupId));
                         delete selectedGroupSteps[groupId];
                         render();
                     });
@@ -1866,6 +2192,7 @@ HTML;
                     if (isAdminOrderDetail) return draggingAdminOrderDetailSummaryKey;
                     if (isConfirmPrice) return draggingConfirmPriceSummaryKey;
                     if (isPrice) return draggingPriceSummaryKey;
+                    if (mode === 'pdf-price') return draggingPdfPriceSummaryKey;
                     if (isPdf) return draggingPdfSummaryKey;
                     if (isComplete) return draggingCompleteSummaryKey;
                     if (isConfirm) return draggingConfirmSummaryKey;
@@ -1878,6 +2205,7 @@ HTML;
                     else if (isAdminOrderDetail) draggingAdminOrderDetailSummaryKey = value;
                     else if (isConfirmPrice) draggingConfirmPriceSummaryKey = value;
                     else if (isPrice) draggingPriceSummaryKey = value;
+                    else if (mode === 'pdf-price') draggingPdfPriceSummaryKey = value;
                     else if (isPdf) draggingPdfSummaryKey = value;
                     else if (isComplete) draggingCompleteSummaryKey = value;
                     else if (isConfirm) draggingConfirmSummaryKey = value;
@@ -1931,6 +2259,7 @@ HTML;
                 renderOptionSummaryChoices('admin-detail');
                 renderOptionSummaryChoices('admin-detail-price');
                 renderOptionSummaryChoices('pdf');
+                renderOptionSummaryChoices('pdf-price');
                 renderOptionSummaryChoices('confirm');
                 renderOptionSummaryChoices('complete');
                 renderOptionSummaryList(true);
@@ -1941,10 +2270,25 @@ HTML;
                 renderOptionSummaryList('admin-detail');
                 renderOptionSummaryList('admin-detail-price');
                 renderOptionSummaryList('pdf');
+                renderOptionSummaryList('pdf-price');
                 renderOptionSummaryList('confirm');
                 renderOptionSummaryList('complete');
                 window.OptionGroupPresets.bind({groups, capture: captureFormState, render});
             };
+
+            pdfPriceSummaryFields.forEach(field => {
+                const choice = summaryFieldForKey(field.key);
+                const target = choice?.option ?? choice?.group;
+                if (target) target.pdf_price_summary_label = field.label;
+            });
+            pdfPriceSummaryMode.addEventListener('change', function () {
+                document.getElementById('pdf-price-summary-editor').hidden = this.value !== 'custom';
+            });
+            document.getElementById('generate-pdf-price-summary').addEventListener('click', function () {
+                pdfPriceSummaryFieldKeys = generatedSummaryFields('pdf-price');
+                renderOptionSummaryChoices('pdf-price');
+                renderOptionSummaryList('pdf-price');
+            });
 
             document.getElementById('add-step').addEventListener('click', function () {
                 captureFormState();
@@ -1957,43 +2301,53 @@ HTML;
             });
             document.getElementById('generate-preview-summary').addEventListener('click', function () {
                 captureFormState();
-                previewSummaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                const customKeys = previewSummaryFieldKeys.filter(key => key.startsWith('preview-custom-'));
+                previewSummaryFieldKeys = generatedSummaryFields(true).concat(customKeys);
                 renderOptionSummaryChoices(true);
                 renderOptionSummaryList(true);
             });
+            document.getElementById('add-preview-custom-row').addEventListener('click', function () {
+                captureFormState();
+                const key = 'preview-custom-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+                previewSummaryCustomRows.push({key, label: '', content: ''});
+                previewSummaryFieldKeys.push(key);
+                summaryFieldKeys.push(key);
+                renderOptionSummaryList(true);
+                previewSummaryGroups.querySelector('[data-preview-custom-label-key="' + key + '"]')?.focus();
+            });
             document.getElementById('generate-summary').addEventListener('click', function () {
                 captureFormState();
-                summaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                summaryFieldKeys = generatedSummaryFields(false);
                 renderOptionSummaryChoices(false);
                 renderOptionSummaryList(false);
             });
             document.getElementById('generate-price-summary').addEventListener('click', function () {
                 captureFormState();
-                priceSummaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                priceSummaryFieldKeys = generatedSummaryFields('price');
                 renderOptionSummaryChoices('price');
                 renderOptionSummaryList('price');
             });
             document.getElementById('generate-confirm-price-summary').addEventListener('click', function () {
                 captureFormState();
-                confirmPriceSummaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                confirmPriceSummaryFieldKeys = generatedSummaryFields('confirm-price');
                 renderOptionSummaryChoices('confirm-price');
                 renderOptionSummaryList('confirm-price');
             });
             document.getElementById('generate-complete-price-summary').addEventListener('click', function () {
                 captureFormState();
-                completePriceSummaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                completePriceSummaryFieldKeys = generatedSummaryFields('complete-price');
                 renderOptionSummaryChoices('complete-price');
                 renderOptionSummaryList('complete-price');
             });
             document.getElementById('generate-admin-order-detail-summary').addEventListener('click', function () {
                 captureFormState();
-                adminOrderDetailSummaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                adminOrderDetailSummaryFieldKeys = generatedSummaryFields('admin-detail');
                 renderOptionSummaryChoices('admin-detail');
                 renderOptionSummaryList('admin-detail');
             });
             document.getElementById('generate-admin-order-detail-price-summary').addEventListener('click', function () {
                 captureFormState();
-                adminOrderDetailPriceSummaryFieldKeys = availableSummaryFields().map(function (field) { return field.key; });
+                adminOrderDetailPriceSummaryFieldKeys = generatedSummaryFields('admin-detail-price');
                 renderOptionSummaryChoices('admin-detail-price');
                 renderOptionSummaryList('admin-detail-price');
             });
@@ -2002,9 +2356,7 @@ HTML;
                 const customKeys = pdfSummaryFieldKeys.filter(function (fieldKey) {
                     return String(fieldKey).startsWith('custom-');
                 });
-                pdfSummaryFieldKeys = availableSummaryFields()
-                    .map(function (field) { return field.key; })
-                    .concat(customKeys);
+                pdfSummaryFieldKeys = generatedSummaryFields('pdf').concat(customKeys);
                 renderOptionSummaryChoices('pdf');
                 renderOptionSummaryList('pdf');
             });
@@ -2023,9 +2375,7 @@ HTML;
                 const customKeys = confirmSummaryFieldKeys.filter(function (fieldKey) {
                     return String(fieldKey).startsWith('confirm-custom-');
                 });
-                confirmSummaryFieldKeys = availableSummaryFields()
-                    .map(function (field) { return field.key; })
-                    .concat(customKeys);
+                confirmSummaryFieldKeys = generatedSummaryFields('confirm').concat(customKeys);
                 renderOptionSummaryChoices('confirm');
                 renderOptionSummaryList('confirm');
             });
@@ -2044,9 +2394,7 @@ HTML;
                 const customKeys = completeSummaryFieldKeys.filter(function (fieldKey) {
                     return String(fieldKey).startsWith('complete-custom-');
                 });
-                completeSummaryFieldKeys = availableSummaryFields()
-                    .map(function (field) { return field.key; })
-                    .concat(customKeys);
+                completeSummaryFieldKeys = generatedSummaryFields('complete').concat(customKeys);
                 renderOptionSummaryChoices('complete');
                 renderOptionSummaryList('complete');
             });

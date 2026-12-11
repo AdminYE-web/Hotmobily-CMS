@@ -7,7 +7,9 @@ use App\Models\OrderSubmission;
 use App\Models\Product;
 use App\Models\ProductOptionGroup;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
@@ -38,32 +40,24 @@ class OrderController extends Controller
         return $this->streamExport($this->filters($request));
     }
 
-    public function show(string $order): View
+    public function show(string $order): View|RedirectResponse
     {
         $orderSubmission = Schema::hasTable('order_submissions')
             ? OrderSubmission::query()->where('order_number', $order)->first()
             : null;
 
-        $legacyLines = collect();
-
-        if (Schema::hasTable('hm_ord_setup') && Schema::hasTable('hm_ord_product_detail')) {
-            $legacyLines = DB::table('hm_ord_setup as setup')
-                ->leftJoin('hm_ord_product_detail as detail', 'setup.prd_id', '=', 'detail.id')
-                ->where('setup.ord_id', $order)
-                ->orderBy('detail.id')
-                ->select([
-                    'detail.*',
-                    'setup.ord_id',
-                    'setup.cus_id',
-                    'setup.payment as order_payment',
-                    'setup.transaction_id as order_transaction_id',
-                    'setup.date_create as order_date',
-                    'setup.file_upload_tmp',
-                    'setup.file_upload_cus',
-                    'setup.prv_design',
-                ])
-                ->get();
+        if ($orderSubmission?->cart_reference) {
+            return redirect()->route('admin.orders.show', ['order' => $orderSubmission->cart_reference]);
         }
+
+        if ($orderSubmission === null && Schema::hasColumn('order_submissions', 'cart_reference')) {
+            $cartOrders = OrderSubmission::query()->where('cart_reference', $order)->orderBy('id')->get();
+            if ($cartOrders->isNotEmpty()) {
+                return $this->showCart($order, $cartOrders);
+            }
+        }
+
+        $legacyLines = $this->legacyLines([$order]);
 
         if ($orderSubmission === null && $legacyLines->isEmpty()) {
             abort(404);
@@ -80,6 +74,55 @@ class OrderController extends Controller
             'adminDetailPriceRows' => $adminOrderDetailRows['price'],
             ...$this->managementForOrder($order),
         ]);
+    }
+
+    private function showCart(string $reference, Collection $submissions): View
+    {
+        $legacyLines = $this->legacyLines($submissions->pluck('order_number')->all())->groupBy('ord_id');
+        $items = $submissions->map(function (OrderSubmission $submission) use ($legacyLines): array {
+            $number = $submission->order_number;
+            $lines = $legacyLines->get($number, collect());
+            $detailRows = $this->adminOrderDetailRows($submission);
+
+            return [
+                'orderSubmission' => $submission,
+                'legacyLines' => $lines,
+                'summary' => $this->summaryForOrder($number, $submission, $lines),
+                'adminDetailSummaryRows' => $detailRows['summary'],
+                'adminDetailPriceRows' => $detailRows['price'],
+                ...$this->managementForOrder($number),
+            ];
+        });
+
+        $summary = clone $items->first()['summary'];
+        $summary->order_id = $reference;
+        $summary->price = $submissions->sum('total_amount');
+        $summary->shipping = $submissions->sum('shipping_amount');
+        $summary->quantity = $submissions->sum('quantity');
+
+        return view('admin.orders.show', [
+            'summary' => $summary,
+            'cartItems' => $items,
+            'orderSubmission' => $submissions->first(),
+            'eventData' => null,
+        ]);
+    }
+
+    private function legacyLines(array $orders): Collection
+    {
+        if (! Schema::hasTable('hm_ord_setup') || ! Schema::hasTable('hm_ord_product_detail')) {
+            return collect();
+        }
+
+        return DB::table('hm_ord_setup as setup')
+            ->leftJoin('hm_ord_product_detail as detail', 'setup.prd_id', '=', 'detail.id')
+            ->whereIn('setup.ord_id', $orders)
+            ->orderBy('detail.id')
+            ->select([
+                'detail.*', 'setup.ord_id', 'setup.cus_id', 'setup.payment as order_payment',
+                'setup.transaction_id as order_transaction_id', 'setup.date_create as order_date',
+                'setup.file_upload_tmp', 'setup.file_upload_cus', 'setup.prv_design',
+            ])->get();
     }
 
     /**
@@ -107,14 +150,19 @@ class OrderController extends Controller
     {
         $hasLegacy = Schema::hasTable('hm_ord_setup') && Schema::hasTable('hm_ord_product_detail');
         $hasSubmissions = Schema::hasTable('order_submissions');
+        $hasCartReference = $hasSubmissions && Schema::hasColumn('order_submissions', 'cart_reference');
         $queries = [];
 
         if ($hasLegacy) {
-            $queries[] = $this->legacyOrderQuery($filters, $hasSubmissions);
+            $queries[] = $this->legacyOrderQuery($filters, $hasSubmissions, $hasCartReference);
         }
 
         if ($hasSubmissions) {
-            $queries[] = $this->submissionOrderQuery($filters, $hasLegacy);
+            $queries[] = $this->submissionOrderQuery($filters, $hasLegacy, $hasCartReference);
+        }
+
+        if ($hasCartReference) {
+            $queries[] = $this->cartOrderQuery($filters, $hasLegacy);
         }
 
         if ($queries === []) {
@@ -141,7 +189,7 @@ class OrderController extends Controller
     }
 
     /** @param array{q: string|null, date_from: string|null, date_to: string|null, payment: string|null} $filters */
-    private function legacyOrderQuery(array $filters, bool $hasSubmissions): Builder
+    private function legacyOrderQuery(array $filters, bool $hasSubmissions, bool $hasCartReference): Builder
     {
         $query = DB::table('hm_ord_setup as setup')
             ->leftJoin('hm_ord_product_detail as detail', 'setup.prd_id', '=', 'detail.id');
@@ -153,6 +201,10 @@ class OrderController extends Controller
                 '=',
                 'setup.ord_id'
             );
+        }
+
+        if ($hasCartReference) {
+            $query->whereNull('submission.cart_reference');
         }
 
         $emailExpression = $hasSubmissions
@@ -177,7 +229,8 @@ class OrderController extends Controller
             MAX(setup.file_upload_cus) as file_upload_cus,
             {$statusExpression} as status,
             MAX(setup.cus_id) as customer_id,
-            COUNT(*) as line_count
+            COUNT(*) as line_count,
+            0 as is_cart
         ")
             ->when(
                 filled($filters['q']),
@@ -215,9 +268,10 @@ class OrderController extends Controller
     }
 
     /** @param array{q: string|null, date_from: string|null, date_to: string|null, payment: string|null} $filters */
-    private function submissionOrderQuery(array $filters, bool $excludeLegacy): Builder
+    private function submissionOrderQuery(array $filters, bool $excludeLegacy, bool $hasCartReference): Builder
     {
         $query = DB::table('order_submissions as submission')
+            ->when($hasCartReference, fn (Builder $query) => $query->whereNull('submission.cart_reference'))
             ->when(
                 $excludeLegacy,
                 fn (Builder $query) => $query->whereNotExists(function (Builder $query): void {
@@ -238,7 +292,8 @@ class OrderController extends Controller
                 '' as file_upload_cus,
                 submission.status as status,
                 submission.legacy_customer_id as customer_id,
-                1 as line_count
+                1 as line_count,
+                0 as is_cart
             ")
             ->when(
                 filled($filters['q']),
@@ -273,6 +328,57 @@ class OrderController extends Controller
                 filled($filters['payment']),
                 fn (Builder $query) => $query->where('submission.payment_method', $filters['payment'])
             );
+
+        return $query;
+    }
+
+    private function cartOrderQuery(array $filters, bool $hasLegacy): Builder
+    {
+        $query = DB::table('order_submissions as submission')
+            ->whereNotNull('submission.cart_reference')
+            ->groupBy('submission.cart_reference');
+
+        $transaction = 'NULL';
+        $legacySimulator = '0';
+        if ($hasLegacy) {
+            $legacy = DB::table('hm_ord_setup')->groupBy('ord_id')
+                ->selectRaw("ord_id, MAX(transaction_id) as transaction_id, MAX(INSTR(COALESCE(file_upload_cus, ''), 'sim_')) as simulator");
+            $query->leftJoinSub($legacy, 'legacy', 'legacy.ord_id', '=', 'submission.order_number');
+            $transaction = 'MAX(legacy.transaction_id)';
+            $legacySimulator = 'COALESCE(legacy.simulator, 0)';
+        }
+
+        $query->selectRaw("
+            submission.cart_reference as order_id,
+            MAX(COALESCE(submission.completed_at, submission.created_at)) as order_date,
+            SUM(submission.total_amount) as price,
+            MAX(submission.payment_method) as payment,
+            {$transaction} as transaction_id,
+            MAX(submission.customer_email) as email,
+            CASE WHEN COUNT(DISTINCT submission.product_name) > 1 THEN 'Multiple products' ELSE MAX(submission.product_name) END as product,
+            SUM(submission.quantity) as quantity,
+            CASE WHEN MAX({$legacySimulator}) > 0 OR MAX(INSTR(COALESCE(submission.customer_files, ''), 'sim_')) > 0 THEN 'sim_' ELSE '' END as file_upload_cus,
+            MAX(submission.status) as status,
+            MAX(submission.legacy_customer_id) as customer_id,
+            COUNT(*) as line_count,
+            1 as is_cart
+        ");
+
+        if (filled($filters['q'])) {
+            $search = '%'.$filters['q'].'%';
+            $query->havingRaw('MAX(CASE WHEN submission.cart_reference LIKE ? OR submission.order_number LIKE ?
+                OR submission.customer_email LIKE ? OR submission.product_name LIKE ?
+                OR submission.legacy_customer_id LIKE ? THEN 1 ELSE 0 END) = 1', array_fill(0, 5, $search));
+        }
+        if (filled($filters['date_from'])) {
+            $query->havingRaw('DATE(MAX(COALESCE(submission.completed_at, submission.created_at))) >= ?', [$filters['date_from']]);
+        }
+        if (filled($filters['date_to'])) {
+            $query->havingRaw('DATE(MAX(COALESCE(submission.completed_at, submission.created_at))) <= ?', [$filters['date_to']]);
+        }
+        if (filled($filters['payment'])) {
+            $query->havingRaw('MAX(submission.payment_method) = ?', [$filters['payment']]);
+        }
 
         return $query;
     }
@@ -571,7 +677,7 @@ XML);
             $kind = trim((string) ($row['kind'] ?? ''));
             $label = trim((string) ($row['label'] ?? ''));
 
-            return in_array($kind, ['product', 'subtotal', 'discount', 'total'], true)
+            return in_array($kind, ['product', 'subtotal', 'discount', 'shipping', 'tax', 'total'], true)
                 || ($kind === 'charge' && preg_match('/shipping|delivery|送料|運賃|配送料/iu', $label) === 1);
         };
 

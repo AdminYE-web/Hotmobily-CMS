@@ -8,6 +8,20 @@ use ReflectionMethod;
 
 class ProductPageRichTextSanitizerTest extends TestCase
 {
+    public function test_text_background_keeps_colors_without_other_background_values(): void
+    {
+        $sanitize = new ReflectionMethod(ProductPageController::class, 'sanitizeRichTextHtml');
+        $html = $sanitize->invoke(
+            new ProductPageController(),
+            '<div style="background:#ffb2b2"><p style="background-color:rgb(255, 220, 220) !important">Premium</p></div>'
+            . '<span style="background:url(https://example.test/image.png);position:absolute">Other</span>',
+        );
+
+        $this->assertStringContainsString('<div style="background-color:#ffb2b2">', $html);
+        $this->assertStringContainsString('<p style="background-color:rgb(255, 220, 220)">Premium</p>', $html);
+        $this->assertStringContainsString('<span>Other</span>', $html);
+    }
+
     public function test_text_alignment_survives_sanitizing_without_arbitrary_styles(): void
     {
         $sanitize = new ReflectionMethod(ProductPageController::class, 'sanitizeRichTextHtml');

@@ -17,17 +17,17 @@
     ];
 
     $lineItems = collect($priceRows)
-        ->reject(static fn (array $row): bool => in_array($row['kind'], ['subtotal', 'discount', 'total'], true))
+        ->reject(static fn (array $row): bool => in_array($row['kind'], ['subtotal', 'discount', 'tax', 'total'], true))
         ->values();
     $productRow = $lineItems->first(static fn (array $row): bool => $row['kind'] === 'product');
     $shippingRow = $lineItems->first(static fn (array $row): bool => str_contains($row['label'], '送料'));
     $numberedRows = $lineItems
         ->reject(static fn (array $row): bool => $row['kind'] === 'product' || str_contains($row['label'], '送料'))
-        ->filter(static fn (array $row): bool => (int) $row['amount'] > 0)
+        ->filter(static fn (array $row): bool => (int) $row['amount'] > 0 || !empty($row['selected']))
         ->values();
     $numberedRowsTotal = (int) $numberedRows->sum('amount');
-    $shippingAmount = (int) ($shippingRow['amount'] ?? 0);
-    $productAmount = (int) ($productRow['amount'] ?? max(0, $subtotalAmount - $numberedRowsTotal - $shippingAmount));
+    $shippingAmount = (int) ($shippingRow['amount'] ?? ($hasSeparateTax ? $shippingFee : 0));
+    $productAmount = (int) ($productRow['amount'] ?? max(0, $subtotalAmount - $numberedRowsTotal - ($hasSeparateTax ? 0 : $shippingAmount)));
     $productUnitPrice = $quantity > 0 ? (int) floor($productAmount / $quantity) : $productAmount;
 
     $deliveryRow = collect($summaryRows)->first(
@@ -196,15 +196,19 @@
         <td class="w150" style="text-align:left;">1</td>
         <td class="w528" style="text-align:left;">{{ $product->name }}製作代金</td>
         <td class="w150"><center>{{ number_format($quantity) }}</center></td>
-        <td class="w150"><center>{{ number_format($productUnitPrice) }}</center></td>
+        <td class="w150"><center>{{ ($productRow['price_type'] ?? null) === 'per_order' ? '–' : number_format($productUnitPrice) }}</center></td>
         <td class="w150" style="text-align:right;"><right>{{ number_format($productAmount) }}</right></td>
     </tr>
     @foreach ($numberedRows as $row)
+        @php
+            $lineQuantity = $row['line_quantity'] ?? (($row['price_type'] ?? null) === 'per_piece' ? $quantity : 1);
+            $lineUnitPrice = $row['unit_price'] ?? ($row['amount'] / max(1, $lineQuantity));
+        @endphp
         <tr class="tab_bor">
             <td class="w150" style="text-align:left;">{{ $loop->iteration + 1 }}</td>
             <td class="w528" style="text-align:left;">{{ $row['label'] }}</td>
-            <td class="w150"><center>1</center></td>
-            <td class="w150"><center>{{ number_format($row['amount']) }}</center></td>
+            <td class="w150"><center>{{ number_format($lineQuantity) }}</center></td>
+            <td class="w150"><center>{{ rtrim(rtrim(number_format($lineUnitPrice, 2), '0'), '.') }}</center></td>
             <td class="w150" style="text-align:right;"><right>{{ number_format($row['amount']) }}</right></td>
         </tr>
     @endforeach
@@ -212,7 +216,7 @@
         <td class="w150" style="border:1px solid white;"></td>
         <td class="w528"></td>
         <td class="w150"></td>
-        <td class="w150" style="text-align:left;"><span>小計(税込)</span></td>
+        <td class="w150" style="text-align:left;"><span>{{ $hasSeparateTax ? '小計(税抜)' : '小計(税込)' }}</span></td>
         <td class="w150" align="right" style="border:1px solid black;"><span>{{ number_format($subtotalAmount) }}</span></td>
     </tr>
     <tr>
@@ -226,9 +230,18 @@
         <td class="w150" style="border:1px solid white;"></td>
         <td class="w528"></td>
         <td class="w150"></td>
-        <td class="w150" style="text-align:left;"><span>送料計</span></td>
+        <td class="w150" style="text-align:left;"><span>{{ $hasSeparateTax ? '送料(税抜)' : '送料計' }}</span></td>
         <td class="w150" align="right" style="border:1px solid black;height:12px;"><span>{{ number_format($shippingAmount) }}</span></td>
     </tr>
+    @if ($hasSeparateTax)
+        <tr>
+            <td class="w150" style="border:1px solid white;"></td>
+            <td class="w528"></td>
+            <td class="w150"></td>
+            <td class="w150" style="text-align:left;"><span>消費税(10%)</span></td>
+            <td class="w150" align="right" style="border:1px solid black;"><span>{{ number_format($taxAmount) }}</span></td>
+        </tr>
+    @endif
     <tr>
         <td class="w150" style="border:1px solid white;"></td>
         <td class="w528" style="border:1px solid white;"></td>

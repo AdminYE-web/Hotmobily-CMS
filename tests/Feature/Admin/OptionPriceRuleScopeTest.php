@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\Admin;
 use App\Models\OptionPriceRule;
 use App\Models\Product;
+use App\Models\ProductPriceRule;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -52,6 +53,61 @@ class OptionPriceRuleScopeTest extends TestCase
     private function payload(): array
     {
         return ['rule_name' => 'Shared price', 'applies_to_all_products' => 1, 'price_type' => 'per_order', 'target_product_option_id' => 10, 'condition_product_option_ids' => [20], 'tax_rate' => 10, 'tiers' => [['quantity' => 1, 'additional_price' => 273.63, 'additional_price_with_tax' => 300.99]]];
+    }
+
+    public function test_product_price_rules_can_share_one_default_across_all_options_per_product(): void
+    {
+        Schema::create('product_price_rules', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('product_id');
+            $table->string('rule_name');
+            $table->decimal('tax_rate', 5, 2);
+            $table->timestamps();
+        });
+        Schema::create('product_price_rule_conditions', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('product_price_rule_id');
+            $table->unsignedBigInteger('product_option_id');
+            $table->timestamps();
+        });
+        Schema::create('product_price_rule_tiers', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('product_price_rule_id');
+            $table->integer('quantity');
+            $table->integer('max_quantity')->nullable();
+            $table->decimal('unit_price', 12, 2);
+            $table->decimal('unit_price_with_tax', 12, 2);
+            $table->boolean('is_display');
+            $table->timestamps();
+        });
+
+        $url = route('admin.product-price-rules.store');
+        $index = route('admin.product-price-rules.index');
+        $payload = [
+            'product_id' => 1, 'rule_name' => 'Default', 'applies_to' => 'all_options', 'tax_rate' => 10, 'display_tier_index' => 0,
+            'tiers' => [
+                ['quantity' => 1, 'price_type' => 'per_piece', 'unit_price' => 20, 'unit_price_with_tax' => 22],
+                ['quantity' => 5, 'price_type' => 'per_piece', 'unit_price' => 10, 'unit_price_with_tax' => 11],
+            ],
+        ];
+        $this->post($url, $payload + ['condition_product_option_ids' => [10]])->assertRedirect($index);
+        $rule = ProductPriceRule::sole();
+        $this->assertCount(0, $rule->conditions);
+        $this->assertEquals([20, 10], $rule->tiers->pluck('unit_price')->all());
+        $this->get(route('admin.product-price-rules.edit', $rule))->assertOk()
+            ->assertSee('value="all_options" selected', false);
+
+        $this->post($url, $payload)->assertSessionHasErrors('applies_to');
+        $this->put(route('admin.product-price-rules.update', $rule), $payload)->assertRedirect($index);
+        $this->post($url, array_replace($payload, ['product_id' => 2]))->assertRedirect($index);
+
+        $specific = array_replace($payload, ['applies_to' => 'selected_options', 'rule_name' => 'Gold']);
+        $this->post($url, $specific)->assertSessionHasErrors('condition_product_option_ids');
+        $this->post($url, $specific + ['condition_product_option_ids' => [10]])->assertRedirect($index);
+        $gold = ProductPriceRule::where('rule_name', 'Gold')->sole();
+        $this->assertEquals([10], $gold->conditions->pluck('product_option_id')->all());
+        $this->put(route('admin.product-price-rules.update', $gold), $payload)->assertSessionHasErrors('applies_to');
+        $this->assertEquals([10], $gold->refresh()->conditions->pluck('product_option_id')->all());
     }
 
     public function test_global_rule_saves_without_product_and_can_change_scope(): void

@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Products;
 
+use App\Http\Controllers\Storefront\CartController;
+use App\Http\Controllers\Storefront\ProductController;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ProductOptionQuantityRuleTest extends TestCase
@@ -254,6 +257,82 @@ class ProductOptionQuantityRuleTest extends TestCase
         $data['quantity_limits'][$groupId] = ['min' => '', 'max' => ''];
         $this->put(route('admin.products.options.update', $this->productId), $data)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertDatabaseHas('product_option_groups', ['option_group_id' => $groupId, 'quantity_min' => null, 'quantity_max' => null]);
+    }
+
+    public function test_option_quantity_prices_cart_and_direct_orders_by_total_attachment_count(): void
+    {
+        (require database_path('migrations/2026_12_10_000001_add_option_quantity_to_product_option_groups_table.php'))->up();
+        Schema::table('products', function (Blueprint $table): void {
+            $table->string('order_flow')->default('cart');
+        });
+
+        $sourceId = DB::table('product_options')->where('id', $this->optionId)->value('option_group_id');
+        $noneId = DB::table('product_options')->insertGetId([
+            'option_group_id' => $sourceId, 'option_code' => 'none', 'option_name' => 'なし',
+        ]);
+        DB::table('product_option_group_items')->insert([
+            'product_option_group_id' => DB::table('product_option_groups')->where('option_group_id', $sourceId)->value('id'),
+            'product_option_id' => $noneId,
+        ]);
+        $groupId = DB::table('option_groups')->insertGetId([
+            'group_code' => 'attachment_quantity', 'group_name' => 'アタッチメントの個数', 'display_type' => 'option_quantity',
+        ]);
+        DB::table('product_option_groups')->insert([
+            'product_id' => $this->productId, 'option_group_id' => $groupId,
+            'quantity_min' => 1, 'quantity_max' => 10,
+            'option_quantity' => json_encode(['group_id' => $sourceId, 'none_option_id' => $noneId, 'default' => 1]),
+        ]);
+        $priceRule = fn (int $optionId) => [
+            'target_option_id' => $optionId, 'conditions' => [], 'is_global' => false, 'price_type' => 'per_piece',
+            'tiers' => [['quantity' => 1, 'additional_price_with_tax' => 11]],
+        ];
+        $pricing = [
+            'price_display_type' => 'with_tax', 'shipping_fee' => 0, 'shipping_free_minimum' => 0,
+            'product_rules' => [['conditions' => [], 'unit_surcharge_with_tax' => 0, 'tiers' => [
+                ['quantity' => 1, 'max_quantity' => null, 'unit_price_with_tax' => 100],
+            ]]],
+            'option_rules' => [$priceRule($this->optionId), $priceRule($noneId)],
+        ];
+        foreach ([ProductController::class, CartController::class] as $class) {
+            $controller = $this->partialMock($class)->shouldAllowMockingProtectedMethods();
+            $controller->shouldReceive('storefrontOrderPricing')->andReturn($pricing);
+            $controller->shouldReceive('storefrontOptionDependencies')->andReturn([]);
+        }
+
+        $product = ['productPath' => $this->productSlug];
+        $itemId = (string) Str::uuid();
+        $options = ['quantity' => 100, 'selected_option_ids' => [$this->optionId], 'option_quantities' => [$groupId => 3]];
+        $this->post(route('cart.add', $product), ['item_id' => $itemId] + $options)
+            ->assertRedirect(route('cart.index'))->assertSessionHas("configured_cart.items.{$itemId}.option_quantities.{$groupId}", 3);
+        $this->get(route('cart.index'))->assertOk()->assertViewHas('items', fn ($items) =>
+            $items[$itemId]->quote['total'] === 13300 && $items[$itemId]->chargeLines[$this->optionId]['per_piece']['quantity'] === 300);
+
+        $invalid = array_replace($options, ['option_quantities' => [$groupId => 11]]);
+        $this->post(route('cart.add', $product), ['item_id' => $itemId, 'editing' => 1] + $invalid)
+            ->assertSessionHasErrors('option_quantities.'.$groupId);
+        $this->post(route('products.estimate.pdf', $product), $invalid)
+            ->assertSessionHasErrors('option_quantities.'.$groupId);
+
+        $direct = $options + [
+            'total_amount' => 1,
+            'price_rows' => [['key' => 'group-'.$sourceId, 'kind' => 'charge', 'label' => 'Attachment', 'amount' => 1]],
+        ];
+        $pdfRows = [['key' => 'group-'.$sourceId, 'kind' => 'charge', 'label' => 'Attachment', 'amount' => 1, 'price_type' => 'per_piece']];
+        $this->post(route('products.estimate.pdf', $product), array_replace($direct, ['price_rows' => $pdfRows]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+
+        DB::table('products')->where('id', $this->productId)->update(['order_flow' => 'direct']);
+        $this->post(route('products.customer.store', $product), $direct)
+            ->assertRedirect(route('products.customer', $product))
+            ->assertSessionHas('configured_order_'.$this->productId.'.total_amount', 13300)
+            ->assertSessionHas('configured_order_'.$this->productId.'.price_rows.0.amount', 3300);
+
+        DB::table('products')->where('id', $this->productId)->update(['order_flow' => 'cart']);
+        $this->post(route('cart.add', $product), [
+            'item_id' => $itemId, 'editing' => 1, 'selected_option_ids' => [$noneId],
+        ] + $options)->assertRedirect(route('cart.index'))
+            ->assertSessionHas("configured_cart.items.{$itemId}.option_quantities.{$groupId}", 0);
+        $this->get(route('cart.index'))->assertViewHas('items', fn ($items) => $items[$itemId]->quote['total'] === 10000);
     }
 
     /** @return list<string> */

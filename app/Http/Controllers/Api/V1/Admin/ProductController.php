@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductPage;
 use App\Services\ProductDuplicator;
+use App\Support\ProductStructuredData;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -108,11 +109,21 @@ class ProductController extends Controller
                 'max:1000',
             ],
 
+            'meta_title' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+
             'meta_description' => [
                 'nullable',
                 'string',
                 'max:1000',
             ],
+
+            'meta_robots' => ['sometimes', 'required', 'string', Rule::in(Product::META_ROBOTS_OPTIONS)],
+            'canonical_url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
+            ...ProductStructuredData::rules(),
 
             'status' => [
                 'required',
@@ -125,8 +136,10 @@ class ProductController extends Controller
             ],
 
             'shipping_fee' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000000'],
+            'unit_surcharge' => ['sometimes', 'required', 'integer', 'between:0,100000000'],
             'shipping_free_minimum' => ['nullable', 'integer', 'min:0', 'max:100000000'],
 
+            'order_flow' => ['sometimes', 'required', 'in:direct,cart'],
             'price_display_type' => [
                 'sometimes',
                 'required',
@@ -255,11 +268,21 @@ class ProductController extends Controller
                 'max:1000',
             ],
 
+            'meta_title' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+
             'meta_description' => [
                 'nullable',
                 'string',
                 'max:1000',
             ],
+
+            'meta_robots' => ['sometimes', 'required', 'string', Rule::in(Product::META_ROBOTS_OPTIONS)],
+            'canonical_url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
+            ...ProductStructuredData::rules(),
 
             'status' => [
                 'required',
@@ -272,8 +295,10 @@ class ProductController extends Controller
             ],
 
             'shipping_fee' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000000'],
+            'unit_surcharge' => ['sometimes', 'required', 'integer', 'between:0,100000000'],
             'shipping_free_minimum' => ['nullable', 'integer', 'min:0', 'max:100000000'],
 
+            'order_flow' => ['sometimes', 'required', 'in:direct,cart'],
             'price_display_type' => [
                 'sometimes',
                 'required',

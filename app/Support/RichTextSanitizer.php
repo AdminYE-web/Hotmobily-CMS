@@ -170,13 +170,19 @@ class RichTextSanitizer
             $fontColor = $tag === 'font'
                 ? $this->normalizeColor($child->getAttribute('color'))
                 : null;
-            $inlineStyle = $this->normalizeInlineStyle($child->getAttribute('style'));
+            $inlineStyle = $tag === 'figure' && $this->hasClass($child->getAttribute('class'), 'image')
+                ? $this->normalizeImageInlineStyle($child->getAttribute('style'))
+                : $this->normalizeInlineStyle($child->getAttribute('style'));
             $imageClass = $tag === 'figure'
                 ? $this->normalizeImageClass($child->getAttribute('class'))
                 : null;
             $mediaEmbedClass = $tag === 'div'
                 && $this->hasClass($child->getAttribute('class'), 'rich-text-media-embed')
                     ? 'rich-text-media-embed'
+                    : null;
+            $richTextImageRowClass = $tag === 'table'
+                && $this->hasClass($child->getAttribute('class'), 'rich-text-image-row')
+                    ? 'rich-text-image-row'
                     : null;
             $imageSource = $tag === 'img'
                 ? $this->normalizeImageSource($child->getAttribute('src'))
@@ -216,6 +222,10 @@ class RichTextSanitizer
 
             if ($mediaEmbedClass !== null) {
                 $child->setAttribute('class', $mediaEmbedClass);
+            }
+
+            if ($richTextImageRowClass !== null) {
+                $child->setAttribute('class', $richTextImageRowClass);
             }
 
             if ($imageSource !== null) {
@@ -490,6 +500,38 @@ class RichTextSanitizer
         }
 
         return $normalized === [] ? null : implode(';', array_unique($normalized));
+    }
+
+    private function normalizeImageInlineStyle(string $style): ?string
+    {
+        $normalized = $this->normalizeInlineStyle($style) ?? '';
+        $declarations = $normalized === '' ? [] : explode(';', $normalized);
+
+        foreach (explode(';', $style) as $declaration) {
+            [$property, $value] = array_pad(explode(':', $declaration, 2), 2, null);
+            $property = strtolower(trim((string) $property));
+            $value = strtolower(trim((string) $value));
+            $value = preg_replace('/\s*!important\s*$/i', '', $value) ?? $value;
+
+            if ($property !== 'width') {
+                continue;
+            }
+
+            $isPercentage = preg_match('/^\d+(?:\.\d+)?%$/', $value) === 1
+                && (float) $value > 0
+                && (float) $value <= 100;
+            $isPixelWidth = preg_match('/^\d+(?:\.\d+)?px$/', $value) === 1
+                && (float) $value > 0
+                && (float) $value <= 2000;
+
+            if ($isPercentage || $isPixelWidth) {
+                $declarations[] = 'width:'.$value;
+            }
+        }
+
+        $declarations = array_values(array_unique($declarations));
+
+        return $declarations === [] ? null : implode(';', $declarations);
     }
 
     private function isSafeFontWeight(string $value): bool

@@ -5,11 +5,14 @@
     $selected = collect($showcase['items'])->map(function ($selection) use ($choices) {
         if (($selection['source'] ?? 'gallery') === 'upload') {
             $image=(string) ($selection['image_url'] ?? '');
-            return $image !== '' ? ['image_url'=>$image,'images'=>[$image],'tags'=>[],
+            return $image !== '' ? ['image_url'=>$image,'images'=>$selection['zoom_urls'] ?? [$image],'tags'=>[],
                 'title'=>(string) ($selection['title'] ?? ''),'customer'=>'','date'=>'','comment'=>''] : null;
         }
         $source = $choices->get($selection['key'] ?? '');
-        return $source ? array_merge($source, ['title' => (string) ($selection['title'] ?? '')]) : null;
+        return $source ? array_merge($source, [
+            'title' => (string) ($selection['title'] ?? ''),
+            'images' => [$source['image_url'], ...$source['images']],
+        ]) : null;
     })->filter()->values();
     $tags = collect($sourcePage ? app(\App\Services\GalleryItems::class)->tagOptions($sourcePage) : []);
     $showcaseId = 'gs-'.\Illuminate\Support\Str::random(12);
@@ -27,13 +30,14 @@
         @foreach($selected as $item)
             @php
                 $group = $showcaseId.'-'.$loop->index;
-                $images = array_values(array_unique(array_merge([$item['image_url']], $item['images'])));
+                $images = array_values(array_unique($item['images']));
+                $zoomImage = $images[0] ?? $item['image_url'];
                 $caption = trim(implode("\n", array_filter([$item['title'], $item['customer'], $item['date'], $item['comment']])));
             @endphp
             <article class="gs-card" data-gs-card data-tags="{{ json_encode($item['tags'], JSON_UNESCAPED_UNICODE) }}">
                 @if($item['title'] !== '')<h4 class="gs-card-title">{{ $item['title'] }}</h4>@endif
-                <a class="gs-photo-link" href="{{ $safeUrl($item['image_url']) }}" data-store-image-modal-trigger
-                   data-image-modal-src="{{ $safeUrl($item['image_url']) }}" data-image-modal-alt="{{ $item['title'] }}"
+                <a class="gs-photo-link" href="{{ $safeUrl($zoomImage) }}" data-store-image-modal-trigger
+                   data-image-modal-src="{{ $safeUrl($zoomImage) }}" data-image-modal-alt="{{ $item['title'] }}"
                    data-image-modal-description="{{ $caption }}" data-image-modal-group="{{ $group }}">
                     <img src="{{ $safeUrl($item['image_url']) }}" alt="{{ $item['title'] }}" width="320" height="320" loading="lazy">
                     <span class="gs-zoom">{{ $showcase['zoom_label'] }}</span>

@@ -2,7 +2,7 @@
 
 @section('head')
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>ご注文完了 - {{ $product->name }}</title>
+    <title>ご注文完了 - {{ $product->name ?? 'Hotmobily' }}</title>
     <meta name="robots" content="noindex,nofollow">
     @include('partials.legacy-head-products')
     <link rel="stylesheet" href="/css/order_2nd.css?v=1.01" type="text/css">
@@ -51,8 +51,12 @@
     <main class="order-complete-page" id="inq">
         <h2>ご注文ありがとうございます</h2>
         <p>ご注文ありがとうございます。</p>
-        <p>ご注文内容をご登録のメールアドレスにお送り致しました。</p>
-        <p>確認メールが届かない場合、迷惑メールに分類されていないかご確認の上、</p>
+        @if ($emailSent ?? true)
+            <p>ご注文内容をご登録のメールアドレスにお送り致しました。</p>
+            <p>確認メールが届かない場合、迷惑メールに分類されていないかご確認の上、</p>
+        @else
+            <p>ご注文は受け付けました。確認メールを送信できなかったため、下記までご連絡ください。</p>
+        @endif
         <p><a href="mailto:contact@hotmobily.jp">contact@hotmobily.jp</a>にその旨をご連絡頂くか、TEL: <a href="tel:+8105068655591">050-6865-5591</a>まで</p>
         <p>お電話にてお知らせください。</p>
         <p>ご注文番号：{{ $orderNumber }}</p>

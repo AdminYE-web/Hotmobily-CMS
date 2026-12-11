@@ -15,7 +15,7 @@
 
         for (const {table, group, toggle} of tables) {
             const controller = groupToggles.get(group) || toggle;
-            const showDays = controller?.checked ?? true;
+            const showDays = controller?.checked ?? false;
             table.toggleAttribute('data-custom-table-days-hidden', !showDays);
             table.querySelectorAll('[data-custom-table-day-count]').forEach(days => {
                 days.hidden = !showDays;

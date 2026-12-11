@@ -12,11 +12,16 @@ use App\Models\ProductOptionStep;
 use App\Models\ProductCompleteSummaryCustomRow;
 use App\Models\ProductConfirmSummaryCustomRow;
 use App\Models\ProductPdfSummaryCustomRow;
+use App\Support\ProductOptionDependencies;
+use App\Support\RichTextSanitizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use JsonException;
 
 class ProductOptionManagerController extends Controller
 {
@@ -89,6 +94,7 @@ class ProductOptionManagerController extends Controller
                     ]]
                     : [];
             })
+            ->concat(\App\Support\OrderSummaryFields::detailedPreviewRows($product->preview_summary_custom_rows ?? []))
             ->sortBy('sort_order')
             ->pluck('key')
             ->values()
@@ -125,6 +131,7 @@ class ProductOptionManagerController extends Controller
                     ]]
                     : [];
             })
+            ->concat($product->preview_summary_custom_rows ?? [])
             ->sortBy('sort_order')
             ->pluck('key')
             ->values()
@@ -503,6 +510,9 @@ class ProductOptionManagerController extends Controller
                     'configured' => $assignment->has_option_configuration,
                     'quantity_min' => $assignment->quantity_min,
                     'quantity_max' => $assignment->quantity_max,
+                    'option_quantity' => $assignment->option_quantity,
+                    'help_text' => $assignment->help_text,
+                    'remark_text' => $assignment->remark_text,
                     'summary_label' => $assignment->summary_label,
                     'preview_summary_label' => $assignment->preview_summary_label,
                     'show_in_preview_summary' => $assignment->show_in_preview_summary,
@@ -549,6 +559,7 @@ class ProductOptionManagerController extends Controller
                                 'min_qty' => $item->min_qty,
                                 'max_qty' => $item->max_qty,
                                 'exact_qty' => $item->exact_qty,
+                                'remark_text' => $item->remark_text,
                                 'show_in_order_summary' => $item->show_in_order_summary,
                                 'summary_label' => $item->summary_label,
                                 'summary_sort_order' => $item->summary_sort_order,
@@ -626,7 +637,9 @@ class ProductOptionManagerController extends Controller
                     'display_type' => $group->display_type,
                     'quantity_min' => old('quantity_limits.'.$group->id.'.min', $settings['quantity_min'] ?? null),
                     'quantity_max' => old('quantity_limits.'.$group->id.'.max', $settings['quantity_max'] ?? null),
-                    'help_text' => $group->help_text,
+                    'option_quantity' => old('option_quantity_settings.'.$group->id, $settings['option_quantity'] ?? null),
+                    'help_text' => old('option_group_text.'.$group->id.'.help_text', $settings['help_text'] ?? $group->help_text),
+                    'remark_text' => old('option_group_text.'.$group->id.'.remark_text', $settings['remark_text'] ?? $group->remark_text),
                     'is_main_price_group' => $group->is_main_price_group,
                     'is_required' => $group->is_required,
                     'show_in_order_summary' => $group->show_in_order_summary,
@@ -672,6 +685,9 @@ class ProductOptionManagerController extends Controller
                             'color_code' => $option->color_code,
                             'option_detail' => $option->option_detail,
                             'image_count' => count($option->option_images ?? []),
+                            'preview_image_url' => !empty($option->option_images[0])
+                                ? asset('product-options/'.rawurlencode($option->option_images[0]))
+                                : null,
                             'is_selected' => !$isConfigured || $item !== null,
                             'is_default' => $item['is_default'] ?? false,
                             'is_active' => $item['is_active'] ?? true,
@@ -679,6 +695,7 @@ class ProductOptionManagerController extends Controller
                             'min_qty' => $item['min_qty'] ?? null,
                             'max_qty' => $item['max_qty'] ?? null,
                             'exact_qty' => $item['exact_qty'] ?? null,
+                            'remark_text' => $item['remark_text'] ?? '',
                             'show_in_order_summary' => (bool) ($item['show_in_order_summary'] ?? false),
                             'summary_label' => $item['summary_label'] ?? null,
                             'summary_sort_order' => (int) ($item['summary_sort_order'] ?? 0),
@@ -719,9 +736,26 @@ class ProductOptionManagerController extends Controller
             })
             ->values();
 
+        $dependencyContext = ProductOptionDependencies::forProduct($product);
+        $dependencies = $dependencyContext->query()
+            ->with([
+                'triggerOption.optionGroup:id,group_code,group_name',
+                'targetOption.optionGroup:id,group_code,group_name',
+                'targetGroup:id,group_code,group_name',
+            ])
+            ->latest('id')
+            ->get();
+        $canCreateDependency = $dependencyContext->productOptions->isNotEmpty();
+
+        [$summarySearchAliases, $summaryDefaultLabels] = $this->summaryLabelSearchData($optionGroups->pluck('id')->all());
+
         return view('admin.products.options', compact(
             'product',
+            'dependencies',
+            'canCreateDependency',
             'optionGroups',
+            'summarySearchAliases',
+            'summaryDefaultLabels',
             'selectedIds',
             'selectedGroupSteps',
             'summaryGroupIds',
@@ -744,14 +778,72 @@ class ProductOptionManagerController extends Controller
         ));
     }
 
+    private function summaryLabelSearchData(array $groupIds): array
+    {
+        $aliases = [];
+        $defaults = [];
+        $groups = ProductOptionGroup::query()->whereIn('option_group_id', $groupIds);
+        $options = ProductOptionGroupItem::query()->whereIn('product_option_group_id', (clone $groups)->select('id'));
+
+        foreach ([
+            [$groups, 'option_group_id', 'group-'],
+            [$options, 'product_option_id', 'option-'],
+        ] as [$query, $idColumn, $prefix]) {
+            foreach ($query->latest('updated_at')->latest('id')->cursor() as $row) {
+                $key = $prefix.$row->$idColumn;
+                foreach ($row->getAttributes() as $column => $value) {
+                    if (str_ends_with($column, 'summary_label') && is_string($value) && trim($value) !== '') {
+                        $label = trim($value);
+                        $aliases[$key][$label] = true;
+                        $defaults[$key][$column] ??= $label;
+                    }
+                }
+            }
+        }
+
+        return [array_map('array_keys', $aliases), $defaults];
+    }
+
     public function update(Request $request, Product $product): RedirectResponse
     {
+        if ($request->exists('settings_payload')) {
+            $payload = $request->input('settings_payload');
+            try {
+                $settings = is_string($payload) ? json_decode($payload, true, 512, JSON_THROW_ON_ERROR) : null;
+            } catch (JsonException) {
+                $settings = null;
+            }
+            if (! is_array($settings)) {
+                throw ValidationException::withMessages([
+                    'settings_payload' => 'The option settings could not be read. Please reload the page and try again.',
+                ]);
+            }
+
+            // The packed values were opaque to Laravel's input-normalizing middleware.
+            array_walk_recursive($settings, static function (&$value): void {
+                if (is_string($value)) {
+                    $value = Str::trim($value);
+                    $value = $value === '' ? null : $value;
+                }
+            });
+            $request->replace($settings);
+        }
+
         $data = $request->validate([
             'option_group_ids' => ['nullable', 'array'],
             'quantity_limits' => ['nullable', 'array'],
             'quantity_limits.*' => ['array'],
             'quantity_limits.*.min' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
             'quantity_limits.*.max' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'option_quantity_settings' => ['nullable', 'array'],
+            'option_quantity_settings.*' => ['array:group_id,none_option_id,default'],
+            'option_quantity_settings.*.group_id' => ['nullable', 'integer', 'min:1'],
+            'option_quantity_settings.*.none_option_id' => ['nullable', 'integer', 'min:1'],
+            'option_quantity_settings.*.default' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'option_group_text' => ['nullable', 'array'],
+            'option_group_text.*' => ['array:help_text,remark_text'],
+            'option_group_text.*.help_text' => ['nullable', 'string', 'max:10000'],
+            'option_group_text.*.remark_text' => ['nullable', 'string', 'max:2000'],
             'option_group_ids.*' => ['integer', 'distinct', 'exists:option_groups,id'],
             'steps' => ['required', 'array', 'min:1'],
             'steps.*.key' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_-]+$/'],
@@ -771,12 +863,16 @@ class ProductOptionManagerController extends Controller
             'preview_summary_group_labels.*' => ['nullable', 'string', 'max:255'],
             'summary_field_keys_present' => ['nullable', 'boolean'],
             'summary_field_keys' => ['nullable', 'array'],
-            'summary_field_keys.*' => ['string', 'max:100', 'regex:/^(option|group)-[0-9]+$/'],
+            'summary_field_keys.*' => ['string', 'max:100', 'regex:/^(?:(?:option|group)-[0-9]+|preview-custom-[A-Za-z0-9-]+)$/D'],
             'summary_field_labels' => ['nullable', 'array'],
             'summary_field_labels.*' => ['nullable', 'string', 'max:255'],
             'preview_summary_field_keys_present' => ['nullable', 'boolean'],
             'preview_summary_field_keys' => ['nullable', 'array'],
-            'preview_summary_field_keys.*' => ['string', 'max:100', 'regex:/^(option|group)-[0-9]+$/'],
+            'preview_summary_field_keys.*' => ['string', 'max:100', 'regex:/^(?:(?:option|group)-[0-9]+|preview-custom-[A-Za-z0-9-]+)$/D'],
+            'preview_summary_custom_rows' => ['nullable', 'array', 'max:100'],
+            'preview_summary_custom_rows.*' => ['array:label,content'],
+            'preview_summary_custom_rows.*.label' => ['required', 'string', 'max:255'],
+            'preview_summary_custom_rows.*.content' => ['nullable', 'string', 'max:5000'],
             'preview_summary_field_labels' => ['nullable', 'array'],
             'preview_summary_field_labels.*' => ['nullable', 'string', 'max:255'],
             'price_summary_field_keys_present' => ['nullable', 'boolean'],
@@ -786,6 +882,11 @@ class ProductOptionManagerController extends Controller
             'price_summary_field_labels.*' => ['nullable', 'string', 'max:255'],
             'price_summary_sources' => ['nullable', 'array'],
             'price_summary_sources.*' => ['nullable', 'integer', 'exists:product_options,id'],
+            'pdf_price_summary_mode' => ['nullable', 'in:specification,custom'],
+            'pdf_price_summary_field_keys' => ['nullable', 'array', 'max:98'],
+            'pdf_price_summary_field_keys.*' => ['string', 'distinct', 'regex:/^(option|group)-[0-9]+$/D'],
+            'pdf_price_summary_field_labels' => ['nullable', 'array'],
+            'pdf_price_summary_field_labels.*' => ['nullable', 'string', 'max:255'],
             'confirm_price_summary_field_keys_present' => ['nullable', 'boolean'],
             'confirm_price_summary_field_keys' => ['nullable', 'array'],
             'confirm_price_summary_field_keys.*' => ['string', 'max:100', 'regex:/^(option|group)-[0-9]+$/'],
@@ -853,6 +954,7 @@ class ProductOptionManagerController extends Controller
             'option_config.*.min_qty' => ['nullable', 'integer', 'min:0'],
             'option_config.*.max_qty' => ['nullable', 'integer', 'min:0'],
             'option_config.*.exact_qty' => ['nullable', 'integer', 'min:0'],
+            'option_config.*.remark_text' => ['nullable', 'string', 'max:2000'],
         ]);
 
         foreach ($data['quantity_limits'] ?? [] as $groupId => $limits) {
@@ -1207,6 +1309,38 @@ class ProductOptionManagerController extends Controller
             ])
             ->all();
 
+        $linkedQuantityGroups = [];
+        foreach ($displayTypesByGroup as $groupId => $displayType) {
+            if ($displayType !== 'option_quantity') {
+                continue;
+            }
+            $settings = $data['option_quantity_settings'][$groupId] ?? [];
+            $sourceId = (int) ($settings['group_id'] ?? 0);
+            $noneId = (int) ($settings['none_option_id'] ?? 0);
+            $minimum = (int) ($data['quantity_limits'][$groupId]['min'] ?? 1);
+            $maximum = (int) ($data['quantity_limits'][$groupId]['max'] ?? 10);
+            $default = (int) ($settings['default'] ?? $minimum);
+            if (! isset($displayTypesByGroup[$sourceId]) || in_array($displayTypesByGroup[$sourceId], ['quantity_input', 'option_quantity', 'switch'], true)
+                || isset($linkedQuantityGroups[$sourceId])) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'option_quantity_settings.'.$groupId.'.group_id' => 'Choose an assigned single-choice group that is not already linked to an Option Quantity field.',
+                ]);
+            }
+            if ($noneId && ! ProductOption::query()->where('option_group_id', $sourceId)->whereKey($noneId)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'option_quantity_settings.'.$groupId.'.none_option_id' => 'Choose a zero-quantity option from the linked group.',
+                ]);
+            }
+            if ($default < $minimum || $default > $maximum || $maximum > 10000) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'option_quantity_settings.'.$groupId.'.default' => 'Set the default within the configured range, up to 10,000.',
+                ]);
+            }
+            $linkedQuantityGroups[$sourceId] = true;
+            $data['option_quantity_settings'][$groupId] = ['group_id' => $sourceId, 'none_option_id' => $noneId ?: null, 'default' => $default];
+            $data['quantity_limits'][$groupId] = ['min' => $minimum, 'max' => $maximum];
+        }
+
         if ($summaryStepKey !== '' && ! $stepKeys->contains($summaryStepKey)) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'summary_step_key' => 'The Order Summary must be assigned to an existing Step.',
@@ -1232,6 +1366,27 @@ class ProductOptionManagerController extends Controller
                 'show_notice' => filter_var($data['show_notice'] ?? false, FILTER_VALIDATE_BOOLEAN),
                 'notice_text' => trim((string) ($data['notice_text'] ?? '')) ?: null,
                 'complete_head_text' => trim((string) ($data['complete_head_text'] ?? '')) ?: null,
+                ...(isset($data['pdf_price_summary_mode']) ? [
+                    'pdf_price_summary_fields' => $data['pdf_price_summary_mode'] === 'custom'
+                        ? array_map(static fn (string $key): array => [
+                            'key' => $key,
+                            'label' => trim((string) ($data['pdf_price_summary_field_labels'][$key] ?? '')),
+                        ], $data['pdf_price_summary_field_keys'] ?? [])
+                        : null,
+                ] : []),
+                ...(! empty($data['preview_summary_field_keys_present']) ? [
+                    'preview_summary_custom_rows' => collect($data['preview_summary_custom_rows'] ?? [])
+                        ->filter(static fn (array $row, string $key): bool => str_starts_with($key, 'preview-custom-') && isset($previewSummaryFieldOrderLookup[$key]))
+                        ->map(static fn (array $row, string $key): array => [
+                            'key' => $key,
+                            'label' => $row['label'],
+                            'content' => $row['content'] ?? '',
+                            'sort_order' => $previewSummaryFieldOrderLookup[$key] + 1,
+                            ...(! empty($data['summary_field_keys_present']) ? [
+                                'detail_sort_order' => isset($summaryFieldOrderLookup[$key]) ? $summaryFieldOrderLookup[$key] + 1 : null,
+                            ] : []),
+                        ])->values()->all(),
+                ] : []),
             ]);
 
             if (Schema::hasTable('product_pdf_summary_custom_rows')) {
@@ -1583,6 +1738,14 @@ class ProductOptionManagerController extends Controller
                     ->filter(static fn (?int $order): bool => $order !== null)
                     ->min();
                 $adminOrderDetailPriceGroupKeyIncluded = $adminOrderDetailPriceSummaryFieldsForGroup->contains($groupSummaryKey);
+                $displayText = $data['option_group_text'][$groupId] ?? [];
+                if (array_key_exists('help_text', $displayText)) {
+                    // An empty override hides the legacy text, while null means inherit it.
+                    $displayText['help_text'] = app(RichTextSanitizer::class)->sanitize($displayText['help_text']) ?? '';
+                }
+                if (array_key_exists('remark_text', $displayText)) {
+                    $displayText['remark_text'] ??= '';
+                }
                 $assignment = ProductOptionGroup::query()->updateOrCreate(
                     [
                         'product_id' => $product->id,
@@ -1592,13 +1755,17 @@ class ProductOptionManagerController extends Controller
                         'product_option_step_id' => $stepIdsByKey[$stepKey],
                         'sort_order' => $data['option_group_sort_orders'][$groupId] ?? ($position + 1),
                         'has_option_configuration' => true,
-                        'quantity_min' => ($displayTypesByGroup[$groupId] ?? null) === 'quantity_input' ? ($data['quantity_limits'][$groupId]['min'] ?? null) : null,
-                        'quantity_max' => ($displayTypesByGroup[$groupId] ?? null) === 'quantity_input' ? ($data['quantity_limits'][$groupId]['max'] ?? null) : null,
+                        ...$displayText,
+                        'quantity_min' => in_array($displayTypesByGroup[$groupId] ?? null, ['quantity_input', 'option_quantity'], true) ? ($data['quantity_limits'][$groupId]['min'] ?? null) : null,
+                        'quantity_max' => in_array($displayTypesByGroup[$groupId] ?? null, ['quantity_input', 'option_quantity'], true) ? ($data['quantity_limits'][$groupId]['max'] ?? null) : null,
+                        'option_quantity' => ($displayTypesByGroup[$groupId] ?? null) === 'option_quantity' ? $data['option_quantity_settings'][$groupId] : null,
                         'show_in_order_summary' => $summaryFieldsForGroup->isNotEmpty(),
                         'summary_label' => ($summaryFieldLabels[$groupSummaryKey] ?? '') !== '' ? $summaryFieldLabels[$groupSummaryKey] : null,
                         'summary_sort_order' => $summarySortOrder === null ? 0 : $summarySortOrder + 1,
                         'show_in_preview_summary' => $previewSummaryFieldsForGroup->isNotEmpty(),
-                        'preview_summary_label' => ($previewSummaryFieldLabels[$groupSummaryKey] ?? '') !== '' ? $previewSummaryFieldLabels[$groupSummaryKey] : null,
+                        ...(array_key_exists($groupSummaryKey, $previewSummaryFieldLabels)
+                            ? ['preview_summary_label' => $previewSummaryFieldLabels[$groupSummaryKey] === '' ? null : $previewSummaryFieldLabels[$groupSummaryKey]]
+                            : []),
                         'preview_summary_sort_order' => $previewSummarySortOrder === null ? 0 : $previewSummarySortOrder + 1,
                         'show_in_price_summary' => $priceSummaryFieldsForGroup->isNotEmpty(),
                         'price_summary_label' => ($priceSummaryFieldLabels[$groupSummaryKey] ?? '') !== '' ? $priceSummaryFieldLabels[$groupSummaryKey] : null,
@@ -1645,13 +1812,14 @@ class ProductOptionManagerController extends Controller
                     ->filter(static fn (int $optionId): bool => $existingOptionIds->contains($optionId))
                     ->values();
 
-                ProductOptionGroupItem::query()
-                    ->where('product_option_group_id', $assignment->id)
-                    ->delete();
+                $assignedItems = ProductOptionGroupItem::query()->where('product_option_group_id', $assignment->id);
+                $previousPreviewLabels = (clone $assignedItems)->pluck('preview_summary_label', 'product_option_id');
+                $assignedItems->delete();
 
                 foreach ($validOptionIds->values() as $optionPosition => $optionId) {
                     $config = $data['option_config'][$optionId] ?? [];
                     $quantityRule = $config['quantity_rule'] ?? 'no_limit';
+                    $previewLabel = $previewSummaryFieldLabels['option-'.$optionId] ?? $previousPreviewLabels->get($optionId);
 
                     ProductOptionGroupItem::query()->create([
                         'product_option_group_id' => $assignment->id,
@@ -1663,11 +1831,12 @@ class ProductOptionManagerController extends Controller
                         'min_qty' => in_array($quantityRule, ['minimum_only', 'min_max_range'], true) ? ($config['min_qty'] ?? null) : null,
                         'max_qty' => in_array($quantityRule, ['maximum_only', 'min_max_range'], true) ? ($config['max_qty'] ?? null) : null,
                         'exact_qty' => $quantityRule === 'exact_quantity_only' ? ($config['exact_qty'] ?? null) : null,
+                        'remark_text' => $config['remark_text'] ?? null,
                         'show_in_order_summary' => $isSwitchGroup && in_array('option-'.$optionId, $summaryFieldKeys, true),
                         'summary_label' => $isSwitchGroup && ($summaryFieldLabels['option-'.$optionId] ?? '') !== '' ? $summaryFieldLabels['option-'.$optionId] : null,
                         'summary_sort_order' => $isSwitchGroup && isset($summaryFieldOrderLookup['option-'.$optionId]) ? $summaryFieldOrderLookup['option-'.$optionId] + 1 : 0,
                         'show_in_preview_summary' => $isSwitchGroup && in_array('option-'.$optionId, $previewSummaryFieldKeys, true),
-                        'preview_summary_label' => $isSwitchGroup && ($previewSummaryFieldLabels['option-'.$optionId] ?? '') !== '' ? $previewSummaryFieldLabels['option-'.$optionId] : null,
+                        'preview_summary_label' => $isSwitchGroup && $previewLabel !== '' ? $previewLabel : null,
                         'preview_summary_sort_order' => $isSwitchGroup && isset($previewSummaryFieldOrderLookup['option-'.$optionId]) ? $previewSummaryFieldOrderLookup['option-'.$optionId] + 1 : 0,
                         'show_in_price_summary' => $isSwitchGroup && in_array('option-'.$optionId, $priceSummaryFieldKeys, true),
                         'price_summary_label' => $isSwitchGroup && ($priceSummaryFieldLabels['option-'.$optionId] ?? '') !== '' ? $priceSummaryFieldLabels['option-'.$optionId] : null,

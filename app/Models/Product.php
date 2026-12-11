@@ -9,6 +9,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
+    public const DEFAULT_META_ROBOTS = 'index,follow';
+
+    public const META_ROBOTS_OPTIONS = [self::DEFAULT_META_ROBOTS, 'noindex,nofollow'];
+
     protected $fillable = [
         'name',
         'slug',
@@ -16,10 +20,18 @@ class Product extends Model
         'product_layout_id',
         'status',
         'price_display_type',
+        'unit_surcharge',
+        'order_flow',
         'shipping_fee',
         'shipping_free_minimum',
+        'meta_title',
         'meta_keywords',
         'meta_description',
+        'meta_robots',
+        'canonical_url',
+        'structured_data',
+        'preview_summary_custom_rows',
+        'pdf_price_summary_fields',
         'show_notice',
         'notice_text',
         'complete_head_text',
@@ -27,8 +39,12 @@ class Product extends Model
 
     protected $casts = [
         'show_notice' => 'boolean',
+        'unit_surcharge' => 'integer',
         'shipping_fee' => 'integer',
         'shipping_free_minimum' => 'integer',
+        'structured_data' => 'array',
+        'preview_summary_custom_rows' => 'array',
+        'pdf_price_summary_fields' => 'array',
     ];
 
 

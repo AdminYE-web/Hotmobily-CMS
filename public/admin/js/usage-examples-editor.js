@@ -4,7 +4,9 @@
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
     const uid = () => 'usage_' + [...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
     let uploadImage = null;
-    const textFields = {title:'Section title (optional)', zoom_label:'Zoom link text'};
+    let requestPreset = null;
+    const galleryPresets = window.ComponentPresets.create('usage-examples', 'Usage Examples', 'Presets include appearance, images, descriptions and order.');
+    const textFields = {title:'Section title (optional)', zoom_label:'Zoom link text (Cards)'};
     const itemFields = {title:'Example name', alt:'Image Alt Text', date:'Date (optional)', image_url:'Card image URL', zoom_url:'Large image URL (optional)'};
     function pull(root) {
         const state = states.get(root.dataset.blockId);
@@ -46,7 +48,16 @@
         return `<div class="ue-editor-error" role="alert" hidden></div>
             <div class="row">${Object.entries(textFields).map(([key,label])=>`<div class="col-md-6 form-group"><label for="ue-${esc(id)}-${key}">${label}</label><input id="ue-${esc(id)}-${key}" class="form-control" data-ue-meta="${key}" value="${esc(data[key])}" maxlength="${key.endsWith('_label')&&key!=='zoom_label'?100:255}"></div>`).join('')}</div>
             <div class="form-group ue-editor-description"><label for="ue-${esc(id)}-description">Description</label><textarea id="ue-${esc(id)}-description" class="form-control" data-ue-meta="description" rows="5" maxlength="50000">${esc(data.description)}</textarea></div>
-            <div class="row">${select('columns','Images per row (desktop)',[1,2,3,4])}${select('mobile_columns','Images per row (mobile)',[1,2])}
+            <div class="row">
+                <div class="col-md-4 form-group">
+                    <label for="ue-${esc(id)}-appearance">Appearance</label>
+                    <select id="ue-${esc(id)}-appearance" class="form-control" data-ue-meta="appearance">
+                        <option value="cards">Cards</option>
+                        <option value="showcase" ${data.appearance === 'showcase' ? 'selected' : ''}>Showcase</option>
+                    </select>
+                    <small class="form-text text-muted">Showcase displays uncropped images with a zoom icon.</small>
+                </div>
+                ${select('columns','Images per row (desktop)',[1,2,3,4])}${select('mobile_columns','Images per row (mobile)',[1,2])}
             </div>
             <p class="small text-muted">Drag ☰ to reorder, or use the arrow buttons. Dates, titles and descriptions appear below each image.</p>
             <div class="ue-editor-list">${data.items.map((item,index)=>itemHtml(item,index,data.items.length,id)).join('')}</div>
@@ -82,14 +93,16 @@
             onEnd:()=>{pull(root);refresh(root);root.dispatchEvent(new Event('change',{bubbles:true}));},
         });
     }
-    function refresh(root) {
+    function refresh(root, replace = false) {
         const state = states.get(root.dataset.blockId);
-        const intro=root.querySelector('.ue-editor-description');
-        const rows=new Map([...root.querySelectorAll('[data-ue-item-id]')].map(row=>[row.dataset.ueItemId,row]));
+        const content = root.querySelector('[data-ue-content]');
+        const intro = replace ? null : content.querySelector('.ue-editor-description');
+        const rows = new Map();
+        if (!replace) content.querySelectorAll('[data-ue-item-id]').forEach(row => rows.set(row.dataset.ueItemId, row));
         state.sortable?.destroy();
         intro?.remove();
         rows.forEach(row=>row.remove());
-        root.innerHTML=contents(root.dataset.blockId);
+        content.innerHTML=contents(root.dataset.blockId);
         if(intro) root.querySelector('.ue-editor-description').replaceWith(intro);
         root.querySelectorAll('[data-ue-item-id]').forEach(row=>{
             const existing=rows.get(row.dataset.ueItemId);
@@ -102,12 +115,22 @@
         });
         mount(root);
     }
-    function bind(upload) {
+    function bind(upload, presetClient) {
         if (upload) uploadImage = upload;
+        if (presetClient) requestPreset = presetClient;
         document.querySelectorAll('[data-ue-editor]').forEach(root=>{
             if (root.dataset.ueBound) return;
             root.dataset.ueBound='1';
             mount(root);
+            const state = states.get(root.dataset.blockId);
+            galleryPresets.bind(root, requestPreset, {
+                collect: () => clone(pull(root)),
+                isCurrent: () => states.get(root.dataset.blockId) === state,
+                replace: content => {
+                    state.data = {...clone(state.defaults), ...clone(content)};
+                    refresh(root, true);
+                },
+            });
             root.addEventListener('input',event=>{
                 if (event.target.matches('[data-ue-field="image_url"], [data-ue-field="alt"], [data-ue-field="title"]')) {
                     const row=event.target.closest('[data-ue-item-id]'), img=row.querySelector('.ue-editor-preview');
@@ -120,23 +143,22 @@
             root.addEventListener('change',async event=>{
                 const input=event.target;
                 if (!input.matches('[data-ue-upload]') || !input.files.length) return;
-                const row=input.closest('[data-ue-item-id]'), id=row.dataset.ueItemId, field=input.dataset.ueUpload;
+                const row=input.closest('[data-ue-item-id]'), field=input.dataset.ueUpload;
                 const status=row.querySelector('[data-ue-upload-status]');
                 input.disabled=true;
                 status.textContent='Uploading…';
                 try {
                     if (!uploadImage) throw new Error('Image upload is unavailable.');
                     const url=await uploadImage(input.files[0]);
-                    // Locate by ID again: the item may have moved while uploading.
-                    const current=[...root.querySelectorAll('[data-ue-item-id]')].find(el=>el.dataset.ueItemId===id);
-                    if (current) {
-                        const target=current.querySelector(`[data-ue-field="${field}"]`);
+                    // Reordering keeps this row; loading a preset replaces it.
+                    if (root.contains(row)) {
+                        const target=row.querySelector(`[data-ue-field="${field}"]`);
                         target.value=url;
                         target.dispatchEvent(new Event('input',{bubbles:true}));
-                        current.querySelector('[data-ue-upload-status]').textContent='Uploaded';
+                        status.textContent='Uploaded';
                         pull(root);
                     }
-                } catch(reason) {error(root,reason.message);status.textContent='Upload failed';}
+                } catch(reason) {if (root.contains(row)) {error(root,reason.message);status.textContent='Upload failed';}}
                 finally {input.disabled=false;input.value='';}
             });
             root.addEventListener('click',event=>{
@@ -166,8 +188,11 @@
             const old=states.get(id);
             old?.sortable?.destroy();
             old?.editors?.forEach(editor=>editor?.destroy());
-            states.set(id,{data:{...clone(defaults),...clone(content)}});
-            return `<div class="ue-editor" data-ue-editor data-block-id="${esc(id)}">${contents(id)}</div>`;
+            states.set(id,{defaults: clone(defaults), data:{...clone(defaults),...clone(content)}});
+            return `<div class="ue-editor" data-ue-editor data-block-id="${esc(id)}">
+                ${galleryPresets.panel()}
+                <div data-ue-content>${contents(id)}</div>
+            </div>`;
         },
         bind,
         collect:root=>clone(pull(root)),

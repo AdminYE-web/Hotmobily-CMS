@@ -1,6 +1,21 @@
 <?php
 
+$geminiKey = env('GEMINI_API_KEY');
+$layoutProvider = env('LAYOUT_ASSISTANT_PROVIDER') ?: ($geminiKey ? 'gemini' : 'openai');
+
 return [
+
+    'layout_assistant' => [
+        'provider' => $layoutProvider,
+        'key' => match ($layoutProvider) {
+            'gemini' => $geminiKey,
+            'openai' => env('OPENAI_API_KEY'),
+            default => null,
+        },
+        'model' => $layoutProvider === 'gemini'
+            ? env('GEMINI_MODEL', 'gemini-3.5-flash-lite')
+            : env('LAYOUT_ASSISTANT_MODEL', 'gpt-5-mini'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

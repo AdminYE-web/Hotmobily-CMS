@@ -5,10 +5,31 @@
     -webkit-overflow-scrolling: touch;
 }
 
+.store-table-scroll--pinned .store-custom-table {
+    min-width: calc(var(--custom-table-cells-per-row, 1) * 112px);
+    border-collapse: separate;
+    border-spacing: 0;
+    border-block-start: 1px solid #dadada;
+    border-inline-end: 1px solid #dadada;
+}
+
+.store-table-scroll--pinned .store-custom-table td {
+    border-block-start: 0;
+    border-inline-end: 0;
+    padding-inline: var(--custom-table-cell-padding, 8px);
+}
+
+.store-table-scroll--pinned .store-custom-table-first-column {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 2;
+    box-shadow: 1px 0 #dadada;
+}
+
 .store-custom-table {
     width: 100%;
     border-collapse: collapse;
-    table-layout: auto;
+    table-layout: fixed;
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
@@ -24,15 +45,61 @@
     min-width: 0;
     padding: var(--custom-table-cell-padding, 10px 12px);
     border: 1px solid #dadada;
+    font-size: var(--custom-table-cell-font-size, inherit);
     text-align: center;
     vertical-align: middle;
     white-space: normal;
-    overflow-wrap: normal;
+    overflow-wrap: anywhere;
     word-break: normal;
+}
+
+.store-custom-table--quantity-price {
+    font-family: IwaUDGoDspPro-Th, sans-serif;
+    font-size: 15.2px;
+    line-height: normal;
+    letter-spacing: -0.816px;
 }
 
 .store-custom-table tbody tr:hover {
     background-color: #f9f9f9;
+}
+
+.store-custom-table-rich-text > :first-child {
+    margin-block-start: 0;
+}
+
+.store-custom-table-rich-text > :last-child {
+    margin-block-end: 0;
+}
+
+.store-custom-table-rich-text img {
+    max-width: 100%;
+    height: auto;
+}
+
+.store-custom-table .store-custom-table-image-link {
+    display: inline-block;
+    width: auto;
+    max-width: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: #00e;
+    font: inherit;
+    text-align: inherit;
+    cursor: zoom-in;
+}
+
+.store-custom-table-image-badge {
+    display: inline-block;
+    margin-inline-start: 2px;
+    padding: 0 7px;
+    border: 1px solid #ba6300;
+    border-radius: 9px;
+    background: #ff9600;
+    color: #fff;
+    font: 10px/1.35 Arial, sans-serif;
+    vertical-align: super;
 }
 
 @media (max-width: 768px) {
@@ -42,12 +109,29 @@
 }
 
 @container (width < 500px) {
-    .store-custom-table {
-        table-layout: fixed;
-    }
-
     .store-custom-table td {
         padding-inline: min(var(--custom-table-cell-padding, 8px), 1.25cqi);
-        overflow-wrap: anywhere;
+    }
+}
+
+@media (max-width: 767px) {
+    .store-custom-table--quantity-price {
+        font-size: 12.8px;
+        line-height: 1.53;
+        letter-spacing: -0.78px;
+    }
+
+    @container (width <= 420px) {
+        .store-table-scroll:not(.store-table-scroll--pinned) .store-custom-table td {
+            font-size: min(var(--custom-table-cell-font-size, 13px), clamp(10px, 3.55cqi, 12px));
+            letter-spacing: normal;
+            /* The legacy product stylesheet sets cell padding through two ID selectors. */
+            padding-inline: min(var(--custom-table-cell-padding, 8px), 0.45cqi) !important;
+        }
+
+        .store-table-scroll:not(.store-table-scroll--pinned) .store-custom-table--quantity-price td {
+            font-size: var(--custom-table-cell-font-size, inherit);
+            letter-spacing: inherit;
+        }
     }
 }

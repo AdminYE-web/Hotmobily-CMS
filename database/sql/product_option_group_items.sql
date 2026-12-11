@@ -12,6 +12,7 @@ CREATE TABLE `product_option_group_items` (
     `min_qty` INT UNSIGNED NULL DEFAULT NULL,
     `max_qty` INT UNSIGNED NULL DEFAULT NULL,
     `exact_qty` INT UNSIGNED NULL DEFAULT NULL,
+    `remark_text` TEXT NULL,
     `created_at` TIMESTAMP NULL DEFAULT NULL,
     `updated_at` TIMESTAMP NULL DEFAULT NULL,
     PRIMARY KEY (`id`),

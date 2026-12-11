@@ -34,7 +34,7 @@
 
                     <div class="form-row">
                         <div class="form-group col-md-6">
-                            <label for="option_group_id">Option Group <span class="text-danger">*</span></label>
+                            <label id="option-group-label" for="option_group_id">Option Group <span class="text-danger">*</span></label>
                             <select id="option_group_id" name="option_group_id" class="form-control @error('option_group_id') is-invalid @enderror" required>
                                 <option value="">-- Select Option Group --</option>
                                 @foreach ($optionGroups as $optionGroup)
@@ -43,7 +43,10 @@
                                     </option>
                                 @endforeach
                             </select>
-                            @error('option_group_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            @include('admin.partials.searchable-select', ['selectId' => 'option_group_id', 'labelId' => 'option-group-label', 'searchLabel' => 'Search option groups'])
+                            <div class="invalid-feedback">
+                                @error('option_group_id'){{ $message }}@else Select an Option Group. @enderror
+                            </div>
                         </div>
 
                         <div class="form-group col-md-6">
@@ -126,15 +129,18 @@
 @endsection
 
 @push('styles')
+    <link rel="stylesheet" href="{{ asset('admin/css/searchable-select.css') }}?v={{ filemtime(public_path('admin/css/searchable-select.css')) }}">
     <style>
         .product-option-disable-text-editor .ck-editor__editable_inline { min-height: 130px; }
     </style>
 @endpush
 
 @push('scripts')
+    <script src="{{ asset('admin/js/searchable-select.js') }}?v={{ filemtime(public_path('admin/js/searchable-select.js')) }}"></script>
     <script src="https://cdn.ckeditor.com/ckeditor5/41.4.2/super-build/ckeditor.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            bindAdminSearchableSelect(document.getElementById('option_group_id'));
             const form = document.querySelector('form[enctype="multipart/form-data"]');
             if (!form) return;
 

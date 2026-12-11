@@ -8,7 +8,10 @@ class ButtonGroupContent
 {
     public static function defaults(): array
     {
-        return ['columns' => 2, 'mobile_columns' => 1, 'gap' => 16, 'items' => []];
+        return [
+            'columns' => 2, 'mobile_columns' => 1, 'gap' => 16,
+            'desktop_width' => 100, 'mobile_width' => 100, 'alignment' => 'center', 'items' => [],
+        ];
     }
 
     public static function appearance(string $style = 'solid'): array
@@ -18,7 +21,7 @@ class ButtonGroupContent
             'text_color' => $card ? '#111111' : '#ffffff', 'icon_color' => $card ? '#243f4b' : '#ffffff',
             'border_color' => $card ? '#dddddd' : '#ff9900', 'border_radius' => 6,
             'font_size' => $card ? 22 : 28, 'icon_size' => $card ? 48 : 30, 'padding_x' => 24, 'padding_y' => 12,
-            'min_height' => $card ? 114 : 54, 'shadow' => $card];
+            'min_height' => $card ? 114 : 54, 'shadow' => $card, 'underline' => false];
     }
 
     public static function icons(): array
@@ -60,6 +63,9 @@ class ButtonGroupContent
         Validator::make($data, [
             'columns' => 'required|integer|between:1,4', 'mobile_columns' => 'required|integer|between:1,2',
             'gap' => 'required|integer|between:0,80', 'items' => 'present|array|max:50',
+            'desktop_width' => 'required|integer|between:10,100',
+            'mobile_width' => 'required|integer|between:10,100',
+            'alignment' => 'required|in:left,center,right',
             'items.*' => 'required|array', 'items.*.id' => ['required','string','max:80','regex:/^[A-Za-z0-9_-]+$/','distinct'],
             'items.*.text' => 'required|string|max:1000', 'items.*.url' => ['nullable','string','max:2000',$url],
             'items.*.target' => 'required|in:_self,_blank', 'items.*.link_mode' => 'required|in:link,download',
@@ -73,9 +79,14 @@ class ButtonGroupContent
             'items.*.border_radius' => 'required|integer|between:0,999', 'items.*.font_size' => 'required|integer|between:12,48',
             'items.*.padding_x' => 'required|integer|between:0,80', 'items.*.padding_y' => 'required|integer|between:0,80',
             'items.*.min_height' => 'required|integer|between:32,300', 'items.*.shadow' => 'required|boolean',
+            'items.*.underline' => 'sometimes|boolean',
             'items.*.file_size' => 'nullable|integer|between:0,104857600',
         ])->validate();
-        $clean = ['columns' => (int) $data['columns'], 'mobile_columns' => (int) $data['mobile_columns'], 'gap' => (int) $data['gap'], 'items' => []];
+        $clean = [
+            'columns' => (int) $data['columns'], 'mobile_columns' => (int) $data['mobile_columns'], 'gap' => (int) $data['gap'],
+            'desktop_width' => (int) $data['desktop_width'], 'mobile_width' => (int) $data['mobile_width'],
+            'alignment' => $data['alignment'], 'items' => [],
+        ];
         foreach (array_values($data['items']) as $index => $item) {
             if ($item['icon'] === 'upload' && trim((string) ($item['icon_image_url'] ?? '')) === '') {
                 throw \Illuminate\Validation\ValidationException::withMessages(["items.$index.icon_image_url" => 'Upload an icon image for button '.($index + 1).'.']);
@@ -96,6 +107,7 @@ class ButtonGroupContent
             if (array_key_exists('icon_image_url', $item)) $button['icon_image_url'] = trim((string) ($item['icon_image_url'] ?? ''));
             foreach (['border_radius','font_size','padding_x','padding_y','min_height'] as $key) $button[$key] = (int) $item[$key];
             $button['shadow'] = (bool) $item['shadow'];
+            $button['underline'] = (bool) ($item['underline'] ?? false);
             $clean['items'][] = array_merge($button, array_intersect_key($download, array_flip(['link_mode','file_path','file_name'])), ['file_size' => (int) ($item['file_size'] ?? 0)]);
         }
         return $clean;

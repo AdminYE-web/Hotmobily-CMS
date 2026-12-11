@@ -23,6 +23,9 @@
 
         <!-- :: content_wrapper start :: -->
         <div id="content_wrapper" class="scrollingPanel">
+            @if (!($visualEditorPreview ?? false) && !request()->routeIs('cart.*') && count(session('configured_cart.items', [])))
+                <p style="text-align: right;"><a href="{{ route('cart.index') }}">カートを見る（{{ count(session('configured_cart.items')) }}）</a></p>
+            @endif
             @yield('content')
         </div>
         <!-- :: content_wrapper end :: -->

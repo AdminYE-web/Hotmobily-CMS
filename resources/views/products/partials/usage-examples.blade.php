@@ -1,9 +1,10 @@
 @php
     $examples = array_replace(\App\Support\UsageExamplesContent::defaults(), $content);
+    $showcase = $examples['appearance'] === 'showcase';
     $exampleGroup = 'ue-'.\Illuminate\Support\Str::random(12);
     $sanitizer = new \App\Support\RichTextSanitizer;
 @endphp
-<section class="usage-examples" style="--ue-columns: {{ (int) $examples['columns'] }}; --ue-mobile-columns: {{ (int) $examples['mobile_columns'] }};">
+<section @class(['usage-examples', 'usage-examples--showcase' => $showcase]) style="--ue-columns: {{ (int) $examples['columns'] }}; --ue-mobile-columns: {{ (int) $examples['mobile_columns'] }};">
     @if($examples['title'] !== '')<h3>{{ $examples['title'] }}</h3>@endif
     @if($examples['description'] !== '')<div class="ue-intro ue-rich">{!! $sanitizer->sanitize($examples['description']) !!}</div>@endif
     @if(count($examples['items']))
@@ -18,9 +19,13 @@
                     <a class="ue-image-link" href="{{ $zoom }}" data-store-image-modal-trigger
                         data-image-modal-src="{{ $zoom }}" data-image-modal-alt="{{ $alt }}"
                         data-image-modal-description="{{ $item['title'] ?? '' }}" data-image-modal-group="{{ $exampleGroup }}"
-                        aria-label="{{ $alt ?: $examples['zoom_label'] }}">
+                        aria-label="{{ $alt ?: ($examples['zoom_label'] ?: '画像を拡大する') }}">
                         <img class="ue-photo" src="{{ $image }}" alt="{{ $alt }}" width="320" height="320" loading="lazy">
-                        @if($examples['zoom_label'] !== '')<span class="ue-zoom">{{ $examples['zoom_label'] }}</span>@endif
+                        @if($showcase)
+                            <span class="ue-zoom-icon" aria-hidden="true"><span>+</span></span>
+                        @elseif($examples['zoom_label'] !== '')
+                            <span class="ue-zoom">{{ $examples['zoom_label'] }}</span>
+                        @endif
                     </a>
                     @if(!empty($item['date']))
                         <time class="ue-date" datetime="{{ $item['date'] }}">{{ \Carbon\Carbon::createFromFormat('Y-m-d', $item['date'])->format('Y年n月j日') }}</time>

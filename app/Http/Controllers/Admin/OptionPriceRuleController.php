@@ -52,7 +52,7 @@ class OptionPriceRuleController extends Controller
         return view('admin.option-price-rules.index', [
             'rules' => $rules,
             'filters' => $filters,
-            'productOptions' => Product::query()->orderBy('name')->get(['id', 'name']),
+            'productOptions' => Product::query()->orderBy('name')->get(['id', 'name', 'product_code', 'slug']),
         ]);
     }
 
@@ -112,13 +112,29 @@ class OptionPriceRuleController extends Controller
         $product = $data['product_id'] === null ? null : $this->productWithOptions($data['product_id']);
         $this->validateProductOptions($data, $product);
 
-        DB::transaction(function () use ($data, $optionPriceRule): void {
-            $this->persistRule($optionPriceRule, $data);
+        $rule = DB::transaction(function () use ($data, $optionPriceRule): OptionPriceRule {
+            $rule = OptionPriceRule::query()->lockForUpdate()->findOrFail($optionPriceRule->getKey());
+
+            return $this->persistRule($rule, $data);
         });
 
         return redirect()
             ->route('admin.option-price-rules.index')
-            ->with('status', "Option Price Rule {$optionPriceRule->rule_name} was updated.");
+            ->with('status', "Option Price Rule {$rule->rule_name} was updated.");
+    }
+
+    public function destroy(Request $request, OptionPriceRule $optionPriceRule): RedirectResponse
+    {
+        DB::transaction(function () use ($optionPriceRule): void {
+            $rule = OptionPriceRule::query()->lockForUpdate()->findOrFail($optionPriceRule->getKey());
+            $rule->conditions()->delete();
+            $rule->tiers()->delete();
+            $rule->delete();
+        });
+
+        return redirect()
+            ->route('admin.option-price-rules.index', $request->only(['q', 'product', 'price_type']))
+            ->with('status', "Option Price Rule {$optionPriceRule->rule_name} was deleted.");
     }
 
     /** @return EloquentCollection<int, Product> */

@@ -7,6 +7,21 @@ use Tests\TestCase;
 
 class DynamicProductViewTest extends TestCase
 {
+    public function test_the_floating_cart_link_is_only_visible_on_cart_order_products(): void
+    {
+        $product = new Product(['name' => 'Keyholder', 'slug' => 'keyholder', 'order_flow' => 'cart']);
+        $data = ['product' => $product, 'layout' => ['rows' => []], 'contents' => [], 'publishedAt' => null];
+        $link = '<a class="store-cart-shortcut" href="'.route('cart.index').'">';
+
+        $this->view('products.show', $data)->assertSee($link, false)->assertSee('カート情報')
+            ->assertSee('<svg width="16" height="16" viewBox="0 0 24 24"', false)
+            ->assertDontSee('fa-shopping-cart', false);
+        $this->view('products.show', $data + ['visualEditorPreview' => true])->assertDontSee($link, false);
+        $this->view('products.show', $data + ['importContentPreview' => true])->assertDontSee($link, false);
+        $product->order_flow = 'direct';
+        $this->view('products.show', $data)->assertDontSee($link, false);
+    }
+
     public function test_dynamic_product_view_uses_legacy_shell_and_renders_cms_blocks(): void
     {
         $product = new Product([
@@ -302,7 +317,7 @@ class DynamicProductViewTest extends TestCase
             'status' => 'active',
         ]);
 
-        $view = $this->view('products.show', [
+        $data = [
             'product' => $product,
             'layout' => [
                 'rows' => [[
@@ -325,15 +340,26 @@ class DynamicProductViewTest extends TestCase
                 ],
             ],
             'publishedAt' => null,
-        ]);
+        ];
 
-        $view
+        $this->view('products.show', $data)
             ->assertSee('Factory video')
             ->assertSee('data-youtube-id="5KK0a4b1C9Q"', false)
+            ->assertSee('src="/products/img/rubber-production-yt.webp"', false)
             ->assertSee('class="store-youtube store-youtube--direct"', false)
             ->assertDontSee('class="store-accordion-input"', false)
-            ->assertSee('See factory details')
-            ->assertSee('https://www.youtube-nocookie.com/embed/', false);
+            ->assertSee('See factory details');
+
+        unset($data['contents']['factory-video']['thumbnail_url']);
+
+        foreach ([[], ['thumbnail_url' => '']] as $thumbnail) {
+            $data['contents']['factory-video'] += $thumbnail;
+
+            $this->view('products.show', $data)
+                ->assertSee('src="https://www.youtube-nocookie.com/embed/5KK0a4b1C9Q?rel=0"', false)
+                ->assertDontSee('data-youtube-id="5KK0a4b1C9Q"', false)
+                ->assertDontSee('rubber-production-yt.webp');
+        }
     }
 
     public function test_dynamic_product_view_renders_related_blogs_component(): void
@@ -384,7 +410,9 @@ class DynamicProductViewTest extends TestCase
         ]);
 
         $view
-            ->assertSee('Related articles')
+            ->assertDontSee('Related articles')
+            ->assertDontSee('store-related-blogs-toggle-', false)
+            ->assertDontSee('class="store-accordion-content"', false)
             ->assertSee('First article')
             ->assertSee('text-decoration:none !important;', false)
             ->assertSee('text-decoration:underline !important;', false)

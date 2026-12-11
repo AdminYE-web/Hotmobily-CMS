@@ -19,11 +19,13 @@ class OptionGroupController extends Controller
             'button_group' => 'Button group',
             'image_card' => 'Image card',
             'image_grid' => 'Image grid',
+            'color_card_grid' => 'Color Card Grid',
             'paper_preview' => 'Paper preview',
             'previous_order' => 'Previous order',
             'radio_list' => 'Radio list',
             'switch' => 'Switch',
             'quantity_input' => 'Quantity input',
+            'option_quantity' => 'Option Quantity',
         ];
 
         $filters = [
@@ -93,6 +95,11 @@ class OptionGroupController extends Controller
     /** @return array<string, mixed> */
     private function validatedData(Request $request, ?OptionGroup $optionGroup = null): array
     {
+        $code = $request->input('group_code');
+        if (is_string($code) && $code !== $optionGroup?->group_code) {
+            $request->merge(['group_code' => strtolower(preg_replace('/\s/u', '_', $code) ?? $code)]);
+        }
+
         $data = $request->validate([
             'group_code' => [
                 'required',
@@ -102,14 +109,15 @@ class OptionGroupController extends Controller
                 Rule::unique('option_groups', 'group_code')->ignore($optionGroup),
             ],
             'group_name' => ['required', 'string', 'max:255'],
-            'display_type' => ['required', Rule::in(['button', 'button_group', 'image_card', 'image_grid', 'paper_preview', 'previous_order', 'radio_list', 'switch', 'quantity_input'])],
-            'help_text' => ['nullable', 'string', 'max:2000'],
+            'display_type' => ['required', Rule::in(['button', 'button_group', 'image_card', 'image_grid', 'color_card_grid', 'paper_preview', 'previous_order', 'radio_list', 'switch', 'quantity_input', 'option_quantity'])],
+            'color_card_columns' => ['nullable', 'integer', 'between:1,8'],
+            'image_grid_show_name' => ['exclude_unless:display_type,image_grid', 'sometimes', 'boolean'],
             'description' => ['nullable', 'string', 'max:50000'],
-            'remark_text' => ['nullable', 'string', 'max:2000'],
         ]);
 
         return [
             ...$data,
+            'color_card_columns' => (int) ($data['color_card_columns'] ?? $optionGroup?->color_card_columns ?? 5),
             'description' => (new RichTextSanitizer)->sanitize($data['description'] ?? null),
             'is_main_price_group' => $request->boolean('is_main_price_group'),
             'is_required' => $request->boolean('is_required'),

@@ -38,15 +38,7 @@ class HeadingStyleTest extends TestCase
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('faqs', function (Blueprint $table): void {
-            $table->id();
-            $table->string('material')->nullable();
-            $table->string('question_name')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('category')->nullable();
-            $table->string('entry_type')->nullable();
-            $table->integer('sort_order')->default(0);
-        });
+        $this->createLegacyFaqTables();
     }
 
 
@@ -73,6 +65,14 @@ class HeadingStyleTest extends TestCase
         $this->postJson('/api/v1/admin/products/'.$product->id.'/page/publish')->assertOk();$saved=$product->page()->first()->published_content_json['blocks']['heading1'];
         $html=view('products.partials.block',['block'=>['id'=>'heading1','type'=>'heading'],'contents'=>['heading1'=>$saved]])->render();$this->assertStringContainsString('My title',$html);$this->assertStringContainsString('--heading-align:right',$html);$this->assertStringContainsString('--heading-line-color:#abcdef',$html);
         $legacy=['text'=>'Legacy'];$this->putJson('/api/v1/admin/products/'.$product->id.'/page',['blocks'=>['heading1'=>$legacy]])->assertOk();$this->assertSame($legacy,$product->page()->first()->draft_content_json['blocks']['heading1']);
+        $data['heading_style']['underline_style'] = 'dotted';
+        $this->putJson('/api/v1/admin/products/'.$product->id.'/page', ['blocks'=>['heading1'=>$data]])->assertOk();
+        $this->postJson('/api/v1/admin/products/'.$product->id.'/page/publish')->assertOk();
+        $saved = $product->page()->first()->published_content_json['blocks']['heading1'];
+        $this->assertSame('dotted', $saved['heading_style']['underline_style']);
+        $this->assertStringContainsString('store-heading--dotted', view('products.partials.block', [
+            'block' => ['id'=>'heading1', 'type'=>'heading'], 'contents' => ['heading1'=>$saved],
+        ])->render());
     }
     public function test_invalid_style_and_duplicate_preset_names_are_rejected(): void
     {

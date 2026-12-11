@@ -1,5 +1,5 @@
 @php
-    $matrix = \App\Support\PriceMatrixContent::withGroups($content);
+    $matrix = \App\Support\PriceMatrixContent::forDisplay($content, $orderPricing ?? []);
     $matrixKey = 'pm-'.preg_replace('/[^A-Za-z0-9_-]/', '-', $blockId).'-'.\Illuminate\Support\Str::random(8);
     $selectedOptions = array_column($matrix['option_groups'], 'default_option', 'id');
     $variant = collect($matrix['variants'])->first(function ($v) use ($selectedOptions) {

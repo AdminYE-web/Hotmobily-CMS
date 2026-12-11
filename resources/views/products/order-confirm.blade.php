@@ -1,6 +1,7 @@
 @extends('layouts.product')
 
 @php
+    $isCart = isset($cartItems);
     $customer = is_array($orderPayload['customer'] ?? null) ? $orderPayload['customer'] : [];
     $summaryRows = collect($summaryRows ?? [])
         ->filter(static fn ($row): bool => is_array($row) && trim((string) ($row['label'] ?? '')) !== '')
@@ -39,69 +40,81 @@
         return $value === '' ? '-' : $value;
     };
     $formatAmount = static fn ($amount): string => number_format((int) $amount).'円';
-    $summaryLabels = $summaryRows
-        ->map(static fn (array $row): string => trim((string) ($row['label'] ?? '')))
-        ->filter()
-        ->all();
-    $quantityValue = $product->slug === 'rubberstrap' ? $quantity.'本' : (string) $quantity;
-    $specificationRows = collect([
-        [
-            'label' => 'ご注文商品',
-            'value' => $product->name,
-        ],
-    ])
-        ->concat($summaryRows->map(static fn (array $row): array => [
-            'label' => trim((string) ($row['label'] ?? '')),
-            'value' => (string) ($row['value'] ?? ''),
-        ]))
-        ->when(! in_array('ご注文本数', $summaryLabels, true), static fn ($rows) => $rows->push([
-            'label' => 'ご注文本数',
-            'value' => $quantityValue,
-        ]))
-        ->when($showcaseLabel !== null && ! in_array('ご注文製品の写真・動画掲載', $summaryLabels, true), static fn ($rows) => $rows->push([
-            'label' => 'ご注文製品の写真・動画掲載',
-            'value' => $showcaseLabel,
-        ]))
-        ->values();
-    $displayPriceRows = collect();
-    if ($priceRows->isEmpty()) {
-        $displayPriceRows = collect([
-            ['label' => '商品代金', 'amount' => 0, 'kind' => 'product'],
-            ['label' => '小計(税込)', 'amount' => $subtotalAmount, 'kind' => 'subtotal'],
-            ['label' => 'お値引き', 'amount' => $discountAmount, 'kind' => 'discount'],
-            ['label' => '送料計', 'amount' => 0, 'kind' => 'charge'],
-            ['label' => '合計(税込)', 'amount' => $totalAmount, 'kind' => 'total'],
-        ]);
-    } else {
-        $shippingInserted = false;
-        foreach ($priceRows as $row) {
-            $isTotalRow = ($row['kind'] ?? '') === 'total'
-                || trim((string) ($row['label'] ?? '')) === '合計(税込)';
+    if (! $isCart) {
+        $summaryLabels = $summaryRows
+            ->map(static fn (array $row): string => trim((string) ($row['label'] ?? '')))
+            ->filter()
+            ->all();
+        $quantityValue = $product->slug === 'rubberstrap' ? $quantity.'本' : (string) $quantity;
+        $specificationRows = collect([
+            [
+                'label' => 'ご注文商品',
+                'value' => $product->name,
+            ],
+        ])
+            ->concat($summaryRows->map(static fn (array $row): array => [
+                'label' => trim((string) ($row['label'] ?? '')),
+                'value' => (string) ($row['value'] ?? ''),
+            ]))
+            ->when(! in_array('ご注文本数', $summaryLabels, true), static fn ($rows) => $rows->push([
+                'label' => 'ご注文本数',
+                'value' => $quantityValue,
+            ]))
+            ->when($showcaseLabel !== null && ! in_array('ご注文製品の写真・動画掲載', $summaryLabels, true), static fn ($rows) => $rows->push([
+                'label' => 'ご注文製品の写真・動画掲載',
+                'value' => $showcaseLabel,
+            ]))
+            ->values();
+        $displayPriceRows = collect();
+        $hasSeparateTax = isset($orderPayload['tax_amount']);
+        $shippingAmount = $hasSeparateTax ? (int) ($orderPayload['shipping_amount'] ?? 0) : 0;
+        $shippingRow = ['label' => $hasSeparateTax ? '送料(税抜)' : '送料計', 'amount' => $shippingAmount, 'kind' => 'shipping'];
+        if ($priceRows->isEmpty()) {
+            $displayPriceRows = collect([
+                ['label' => '商品代金', 'amount' => 0, 'kind' => 'product'],
+                ['label' => $hasSeparateTax ? '小計(税抜)' : '小計(税込)', 'amount' => $subtotalAmount, 'kind' => 'subtotal'],
+                ['label' => 'お値引き', 'amount' => $discountAmount, 'kind' => 'discount'],
+                $shippingRow,
+            ]);
+            if ($hasSeparateTax) {
+                $displayPriceRows->push(['label' => '消費税(10%)', 'amount' => (int) $orderPayload['tax_amount'], 'kind' => 'tax']);
+            }
+            $displayPriceRows->push(['label' => '合計(税込)', 'amount' => $totalAmount, 'kind' => 'total']);
+        } else {
+            $shippingInserted = false;
+            foreach ($priceRows as $row) {
+                $isTotalRow = ($row['kind'] ?? '') === 'total'
+                    || trim((string) ($row['label'] ?? '')) === '合計(税込)';
 
-            if ($isTotalRow && ! $shippingInserted) {
-                $displayPriceRows->push(['label' => '送料計', 'amount' => 0, 'kind' => 'charge']);
-                $shippingInserted = true;
+                if ($hasSeparateTax && ($row['kind'] ?? '') === 'shipping') {
+                    $shippingInserted = true;
+                }
+
+                if ($isTotalRow && ! $shippingInserted) {
+                    $displayPriceRows->push($shippingRow);
+                    $shippingInserted = true;
+                }
+
+                $displayPriceRows->push($row);
             }
 
-            $displayPriceRows->push($row);
-        }
-
-        if (! $shippingInserted) {
-            $displayPriceRows->push(['label' => '送料計', 'amount' => 0, 'kind' => 'charge']);
+            if (! $shippingInserted) {
+                $displayPriceRows->push($shippingRow);
+            }
         }
     }
 @endphp
 
 @section('head')
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>ご注文内容確認 - {{ $product->name }}</title>
+    <title>ご注文内容確認 - {{ $isCart ? 'Hotmobily' : $product->name }}</title>
     <meta name="robots" content="noindex,nofollow">
-    <link rel="canonical" href="{{ route('products.confirm', ['productPath' => $product->slug]) }}">
+    <link rel="canonical" href="{{ $isCart ? route('cart.confirm') : route('products.confirm', ['productPath' => $product->slug]) }}">
     @include('partials.legacy-head-products')
     <link rel="stylesheet" href="/css/order_2nd.css?v=1.01" type="text/css">
     <link rel="stylesheet" href="/products/css/box-shadow.css" type="text/css">
 
-    @if ($product->slug === 'rubberstrap')
+    @if (!$isCart && $product->slug === 'rubberstrap')
         <link rel="stylesheet" href="/css/homepage_hotstrap.css" type="text/css">
         <link rel="stylesheet" href="/products/css/product_group.css?v=1.14" type="text/css">
         <link rel="stylesheet" href="/products/acrylic/css/renew_products.css?v=1.163" type="text/css">
@@ -210,6 +223,29 @@
 
         #content_wrapper .order-confirm-page .confirm-files li + li {
             margin-top: 2px;
+        }
+
+        #content_wrapper .order-confirm-page .cart-confirm-item-title {
+            margin: 8px 0 10px;
+            padding: 6px;
+            color: #fff;
+            background: #ff9800;
+        }
+
+        .cart-confirm-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+        #content_wrapper .order-confirm-page .cart-confirm-pair .confirm-table { height: 100%; margin: 0; table-layout: fixed; }
+        #content_wrapper .order-confirm-page .cart-confirm-table .confirm-label { width: 28%; }
+        #content_wrapper .order-confirm-page .cart-confirm-table .confirm-value { width: auto; padding: 7px 5px; }
+        #content_wrapper .order-confirm-page .cart-confirm-amounts .confirm-value { text-align: right; }
+        #content_wrapper .order-confirm-page .cart-confirm-emphasis { color: #e60000; }
+        .cart-confirm-agreement { margin: 22px 0 10px; font-weight: 700; }
+        .cart-confirm-agreement input { vertical-align: middle; margin: 0 5px 0 0; }
+        .cart-confirm-terms { box-sizing: border-box; padding: 10px; border: 1px solid #888; max-height: 132px; overflow: auto; }
+        .cart-confirm-terms p { margin: 8px 0 0; }
+        #content_wrapper .order-confirm-page .confirm-action--final:disabled { background: #90b1bd; border-color: transparent; cursor: default; }
+
+        @media (max-width: 600px) {
+            .cart-confirm-pair { grid-template-columns: 1fr; gap: 6px; }
         }
 
         #content_wrapper .order-confirm-page .confirm-empty {
@@ -357,6 +393,9 @@
         @endif
 
         <h3 class="confirm-title red">ご注文製品の仕様</h3>
+        @if ($isCart)
+            @include('products.partials.cart-confirm-items')
+        @else
         <table class="confirm-table TableAllL">
             <tbody>
                 @foreach ($specificationRows as $row)
@@ -400,6 +439,8 @@
                 @endforelse
             </tbody>
         </table>
+
+        @endif
 
         <h3 class="confirm-title red">お客様情報</h3>
         <table class="confirm-table TableAllL">
@@ -518,8 +559,14 @@
             <tbody>
                 <tr>
                     <td class="confirm-label TableLeft">ご連絡事項</td>
-                    <td class="confirm-value TableRight">{{ $displayValue($customer['contact_detail_2'] ?? '特記事項なし') }}</td>
+                    <td class="confirm-value TableRight">{{ $displayValue($customer[$isCart ? 'contact_detail' : 'contact_detail_2'] ?? '特記事項なし') }}</td>
                 </tr>
+                @if ($isCart && filled($customer['contact_detail_2'] ?? null))
+                    <tr>
+                        <td class="confirm-label TableLeft">製作実績掲載について</td>
+                        <td class="confirm-value TableRight">{{ $displayValue($customer['contact_detail_2']) }}</td>
+                    </tr>
+                @endif
             </tbody>
         </table>
 
@@ -536,11 +583,14 @@
             </tbody>
         </table>
 
-        <form method="POST" action="{{ route('products.complete', ['productPath' => $product->slug]) }}" class="confirm-submit-form">
+        <form method="POST" action="{{ $isCart ? route('cart.submit') : route('products.complete', ['productPath' => $product->slug]) }}" class="confirm-submit-form">
             @csrf
+            @if ($isCart)
+                @include('products.partials.cart-confirm-agreement')
+            @endif
             <div class="confirm-actions">
-                <a class="confirm-action btn btn-back" href="{{ route('products.show', ['productPath' => $product->slug]) }}">ご注文情報修正</a>
-                <a class="confirm-action btn btn-back" href="{{ route('products.customer', ['productPath' => $product->slug]) }}">お客様情報修正</a>
+                <a class="confirm-action btn btn-back" href="{{ $isCart ? route('cart.index') : route('products.show', ['productPath' => $product->slug]) }}">{{ $isCart ? 'カートに戻る' : 'ご注文情報修正' }}</a>
+                <a class="confirm-action btn btn-back" href="{{ $isCart ? route('cart.customer') : route('products.customer', ['productPath' => $product->slug]) }}">お客様情報修正</a>
                 <button type="submit" class="confirm-action confirm-action--final btn btn-next">ご注文確定</button>
             </div>
         </form>

@@ -482,15 +482,6 @@
 
         <li>
             <a
-                href="{{ route('admin.option-dependencies.index') }}"
-                class="list-group-item list-group-item-action bg-light"
-            >
-                Option Dependencies
-            </a>
-        </li>
-
-        <li>
-            <a
                 href="{{ route('admin.option-price-rules.index') }}"
                 class="list-group-item list-group-item-action bg-light"
             >

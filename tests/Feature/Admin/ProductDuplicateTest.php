@@ -36,7 +36,7 @@ class ProductDuplicateTest extends TestCase
         ProductPriceRule::class, ProductPriceRuleCondition::class, ProductPriceRuleTier::class,
         OptionPriceRule::class, OptionPriceRuleCondition::class, OptionPriceRuleTier::class,
         ProductPdfSummaryCustomRow::class, ProductConfirmSummaryCustomRow::class,
-        ProductCompleteSummaryCustomRow::class, Faq::class, ProductSideMenuItem::class,
+        ProductCompleteSummaryCustomRow::class, ProductSideMenuItem::class,
         HomeProductCard::class,
     ];
 
@@ -61,6 +61,7 @@ class ProductDuplicateTest extends TestCase
                 $table->timestamps();
             });
         }
+        $this->createLegacyFaqTables();
     }
 
     private function source(): Product
@@ -77,8 +78,10 @@ class ProductDuplicateTest extends TestCase
             'price_display_type' => 'with_tax', 'meta_description' => 'Description',
             'show_notice' => true, 'notice_text' => 'Notice', 'complete_head_text' => 'Thanks',
         ]);
+        DB::table('faq_category')->insert(['id' => 1, 'category_name' => 'Products', 'url' => 'product.php']);
+        $faq = Faq::create(['category_id' => 1, 'product_key' => 'acrylic', 'faq_name' => 'Acrylic FAQ']);
         ProductPage::create([
-            'product_id' => $product->id, 'draft_content_json' => ['blocks' => ['block-1' => ['image' => '/image.webp']]],
+            'product_id' => $product->id, 'draft_content_json' => ['blocks' => ['block-1' => ['image' => '/image.webp', 'faq_product_id' => $faq->id]]],
             'published_content_json' => ['blocks' => ['block-1' => ['text' => 'Published']]],
             'published_at' => now(),
         ]);
@@ -106,7 +109,7 @@ class ProductDuplicateTest extends TestCase
             $rule->tiers()->create(['quantity' => 100, $priceColumn => 200]);
         }
         foreach ([ProductPdfSummaryCustomRow::class, ProductConfirmSummaryCustomRow::class,
-            ProductCompleteSummaryCustomRow::class, Faq::class, ProductSideMenuItem::class,
+            ProductCompleteSummaryCustomRow::class, ProductSideMenuItem::class,
             HomeProductCard::class] as $model) {
             $model::create(['product_id' => $source->id, 'sort_order' => 7]);
         }
@@ -124,6 +127,7 @@ class ProductDuplicateTest extends TestCase
         $this->assertSame($source->layout->draft_layout_json, $copy->layout->draft_layout_json);
         $this->assertSame($source->layout->published_layout_json, $copy->layout->published_layout_json);
         $this->assertSame($source->page->draft_content_json, $copy->page->draft_content_json);
+        $this->assertSame(1, Faq::count());
         $this->assertSame($source->page->published_content_json, $copy->page->published_content_json);
         $this->assertSame($source->shipping_fee, $copy->shipping_fee);
         $this->assertSame($source->notice_text, $copy->notice_text);

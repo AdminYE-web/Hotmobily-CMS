@@ -229,140 +229,9 @@ class ProductLayoutController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $allowedTypes = [
-
-            'heading',
-
-            'rich_text',
-
-            'image',
-            'image_detail_pair',
-            'image_swatches',
-
-            'youtube',
-
-            'related_blogs',
-
-            'button',
-
-            /*
-             * NEW
-             */
-            'text_link',
-
-            /*
-             * NEW
-             */
-            'custom_table',
-
-            'info_card',
-
-            'accordion',
-
-            'option_card_grid',
-
-            'product_header',
-
-            'product_gallery',
-
-            'product_details',
-
-            'faq',
-
-            'review',
-
-            'template_button',
-
-            'product_anatomy',
-            'gallery_showcase',
-            'attachment_gallery',
-            'usage_examples',
-            'product_catalog',
-            'custom_faq',
-            'x_posts',
-            'price_matrix',
-            'price_accordion',
-
-            'shipping_schedule',
-
-            'production_schedule',
-
-            'divider',
-
-            'spacer',
-
-        ];
-
-        /*
-        |--------------------------------------------------------------------------
-        | Accordion child components
-        |--------------------------------------------------------------------------
-        |
-        | Accordion ซ้อน Accordion ไม่ได้
-        |
-        */
-
-        $allowedChildTypes = [
-
-            'heading',
-
-            'rich_text',
-
-            'image',
-            'image_detail_pair',
-            'image_swatches',
-
-            'youtube',
-
-            'related_blogs',
-
-            'button',
-
-            /*
-             * NEW
-             */
-            'text_link',
-
-            /*
-             * NEW
-             */
-            'custom_table',
-
-            'info_card',
-
-            'option_card_grid',
-
-            'product_header',
-
-            'product_gallery',
-
-            'product_details',
-
-            'faq',
-
-            'review',
-
-            'template_button',
-
-            'product_anatomy',
-            'gallery_showcase',
-            'attachment_gallery',
-            'usage_examples',
-            'product_catalog',
-            'custom_faq',
-            'x_posts',
-            'price_matrix',
-            'price_accordion',
-
-            'shipping_schedule',
-
-            'production_schedule',
-
-            'divider',
-
-            'spacer',
-
-        ];
+        $catalog = \App\Support\LayoutComponentCatalog::forMode();
+        $allowedTypes = array_keys($catalog);
+        $allowedChildTypes = array_keys(array_filter($catalog, static fn (array $entry): bool => $entry['accordion_child']));
 
         /*
         |--------------------------------------------------------------------------
@@ -458,8 +327,15 @@ class ProductLayoutController extends Controller
                 'rows.*.columns.*.blocks.*.settings.x_theme' => ['sometimes', Rule::in(['light', 'dark'])],
                 'rows.*.columns.*.blocks.*.settings.x_conversation' => ['sometimes', Rule::in(['all', 'none'])],
                 'rows.*.columns.*.blocks.*.settings.main_image_width' => ['sometimes', Rule::in([50, 60, 65, 70, 75])],
-                'rows.*.columns.*.blocks.*.settings.swatch_width' => ['sometimes', 'integer', 'between:48,240'],
+                'rows.*.columns.*.blocks.*.settings.swatch_width' => ['sometimes', 'integer', 'between:48,600'],
+                'rows.*.columns.*.blocks.*.settings.swatch_limit_column_width' => ['sometimes', 'boolean'],
+                'rows.*.columns.*.blocks.*.settings.swatch_zoom_hint_text' => ['sometimes', 'nullable', 'string', 'max:100'],
                 'rows.*.columns.*.blocks.*.settings.swatch_gap' => ['sometimes', 'integer', 'between:0,48'],
+                'rows.*.columns.*.blocks.*.settings.swatch_columns' => ['sometimes', 'integer', 'between:0,8'],
+                'rows.*.columns.*.blocks.*.settings.swatch_mobile_columns' => ['sometimes', 'integer', 'between:0,4'],
+                'rows.*.columns.*.blocks.*.settings.swatch_label_position' => ['sometimes', Rule::in(['top', 'bottom'])],
+                'rows.*.columns.*.blocks.*.settings.swatch_open_modal' => ['sometimes', 'boolean'],
+                'rows.*.columns.*.blocks.*.settings.swatch_show_zoom_hint' => ['sometimes', 'boolean'],
 
                 'rows.*.columns.*.blocks.*.settings.custom_id' => [
 
@@ -554,7 +430,7 @@ class ProductLayoutController extends Controller
 
                     'array',
 
-                    'max:50',
+                    'max:200',
 
                 ],
 
@@ -611,8 +487,15 @@ class ProductLayoutController extends Controller
                 ],
 
                 'rows.*.columns.*.blocks.*.children.*.settings.main_image_width' => ['sometimes', Rule::in([50, 60, 65, 70, 75])],
-                'rows.*.columns.*.blocks.*.children.*.settings.swatch_width' => ['sometimes', 'integer', 'between:48,240'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_width' => ['sometimes', 'integer', 'between:48,600'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_limit_column_width' => ['sometimes', 'boolean'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_zoom_hint_text' => ['sometimes', 'nullable', 'string', 'max:100'],
                 'rows.*.columns.*.blocks.*.children.*.settings.swatch_gap' => ['sometimes', 'integer', 'between:0,48'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_columns' => ['sometimes', 'integer', 'between:0,8'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_mobile_columns' => ['sometimes', 'integer', 'between:0,4'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_label_position' => ['sometimes', Rule::in(['top', 'bottom'])],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_open_modal' => ['sometimes', 'boolean'],
+                'rows.*.columns.*.blocks.*.children.*.settings.swatch_show_zoom_hint' => ['sometimes', 'boolean'],
 
                 'rows.*.columns.*.blocks.*.children.*.settings.content_width' => [
 

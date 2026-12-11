@@ -42,15 +42,7 @@ class ProductDetailsPriceTest extends TestCase
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('faqs', function (Blueprint $table): void {
-            $table->id();
-            $table->string('material')->nullable();
-            $table->string('question_name')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('category')->nullable();
-            $table->string('entry_type')->nullable();
-            $table->integer('sort_order')->default(0);
-        });
+        $this->createLegacyFaqTables();
     }
 
 
@@ -139,6 +131,41 @@ class ProductDetailsPriceTest extends TestCase
         $data['price_table_columns'][0]['quantity'] = '<script>bad()</script>';
         $html = $render($data);
         $this->assertStringContainsString('&lt;script&gt;bad()&lt;/script&gt;', $html);
+    }
+
+    public function test_linked_columns_save_and_render_live_rule_prices_in_both_formats(): void
+    {
+        $this->actingAs(new Admin(['email' => 'qa@example.test']), 'admin');
+        $product = $this->product();
+        $data = $this->data();
+        $data['price_table_columns'] = [
+            ['quantity' => '50個', 'price_rule_id' => 8, 'price_quantity' => 50, 'price_display_format' => 'unit_inline'],
+            ['quantity' => '100個', 'price_rule_id' => 8, 'price_quantity' => 100, 'suffix' => '円～'],
+            ['quantity' => '300個', 'price' => '649', 'suffix' => '円～'],
+        ];
+        $url = '/api/v1/admin/products/'.$product->id.'/page';
+        $this->putJson($url, ['blocks' => ['details' => $data]])->assertOk();
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.content.blocks.details.price_table_columns.0.price_display_format', 'unit_inline')
+            ->assertJsonPath('data.content.blocks.details.price_table_columns.1.price_display_format', 'stacked');
+        $this->postJson($url.'/publish')->assertOk();
+        $saved = $product->page()->first()->published_content_json['blocks']['details'];
+
+        $html = view('products.partials.product-details-price-table', [
+            'content' => $saved,
+            'orderPricing' => ['product_rules' => [['id' => 8, 'tiers' => [
+                ['quantity' => 50, 'unit_price' => 975, 'unit_price_with_tax' => 1072],
+                ['quantity' => 100, 'unit_price' => 700, 'unit_price_with_tax' => 770],
+            ]]]],
+        ])->render();
+
+        $this->assertStringContainsString('<strong>1,072</strong><span>円</span><small class="product-details-price-secondary product-details-price-secondary--inline">（税抜975円）</small>', $html);
+        $this->assertStringContainsString('<strong>770</strong><span>円～</span>', $html);
+        $this->assertStringContainsString('<small class="product-details-price-secondary">700円（税抜）</small>', $html);
+        $this->assertStringContainsString('<strong>649</strong><span>円～</span>', $html);
+
+        unset($data['price_table_columns'][0]['price_quantity']);
+        $this->putJson($url, ['blocks' => ['details' => $data]])->assertUnprocessable();
     }
 
     public function test_unsaved_preview_uses_table_without_persisting(): void

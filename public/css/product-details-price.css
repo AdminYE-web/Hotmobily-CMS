@@ -6,3 +6,5 @@
 .product-details-price-table th { background: #efefef; font-size: 13px; font-weight: bold; }
 .product-details-price-table td { background: #fff; font-size: 13px; }
 .product-details-price-table td strong { font-size: 20px; font-weight: bold; }
+.product-details-price-secondary { display: block; font-size: 11px; line-height: 1.4; }
+.product-details-price-secondary--inline { display: inline; }

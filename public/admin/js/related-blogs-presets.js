@@ -21,7 +21,7 @@
     }
     function collect(root) {
         return {
-            title: root.querySelector('.related-blogs-title').value.trim(),
+            title: (root.dataset.relatedBlogsTitle ?? '').trim(),
             articles: [...root.querySelectorAll('.related-blog-article')].map(row => ({
                 title: row.querySelector('.related-blog-article-title').value.trim(),
                 underline: row.querySelector('.related-blog-underline')?.checked ?? false,
@@ -47,7 +47,7 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-rb-preset-action="update">Update preset</button>
                     <button type="button" class="btn btn-sm btn-outline-danger" data-rb-preset-action="delete">Delete preset</button>
                 </div>
-                <small class="text-muted">Presets include the accordion title, article images, titles and links. Loading replaces this component. Save and publish the product to apply it. Editing a loaded copy does not change other products.</small>
+                <small class="text-muted">Loading a preset replaces the article list. Save and publish the product to apply it.</small>
                 <div class="small mt-1" data-rb-preset-status role="status" aria-live="polite"></div>
             </div>`);
             const select = root.querySelector('[data-rb-preset-select]');
@@ -82,7 +82,7 @@
                     } else if (action === 'load') {
                         if (!confirm('Replace this Related Blogs component with the selected preset? Unsaved changes will be replaced.')) return;
                         const result = await request(api + '/' + id);
-                        root.querySelector('.related-blogs-title').value = result.content_json.title || '';
+                        root.dataset.relatedBlogsTitle = result.content_json.title ?? '';
                         root.querySelector('.related-blogs-list').innerHTML = result.content_json.articles.map(options.renderArticle).join('');
                         options.bindUploads();
                         name.value = '';

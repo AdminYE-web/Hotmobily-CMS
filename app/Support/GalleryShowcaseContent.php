@@ -33,6 +33,8 @@ class GalleryShowcaseContent
             'items' => 'present|array|max:200', 'items.*' => 'required|array',
             'items.*.key' => 'required|string|max:100|distinct', 'items.*.title' => 'nullable|string|max:255',
             'items.*.source' => 'sometimes|in:gallery,upload',
+            'items.*.zoom_urls' => 'sometimes|array|max:20',
+            'items.*.zoom_urls.*' => ['required','string','max:2000',$imageUrl],
             'items.*.image_url' => ['nullable','string','max:2000',function ($attribute,$value,$fail) use ($imageUrl,$data): void {
                 $index=explode('.',$attribute)[1] ?? null;
                 if (($data['items'][$index]['source'] ?? 'gallery') === 'upload') $imageUrl($attribute,$value,$fail);
@@ -54,6 +56,9 @@ class GalleryShowcaseContent
                 }
                 $cleanItem['source']='upload';
                 $cleanItem['image_url']=trim($item['image_url']);
+                if (! empty($item['zoom_urls'])) {
+                    $cleanItem['zoom_urls'] = array_values(array_unique($item['zoom_urls']));
+                }
             }
             return $cleanItem;
         },array_values($data['items']),array_keys(array_values($data['items'])));

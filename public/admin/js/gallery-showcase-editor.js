@@ -114,7 +114,13 @@
                     const url=await uploadImage(file);if(!url||typeof url!=='string')throw Error('The upload did not return an image URL.');
                     if(!root.isConnected||states.get(root.dataset.blockId)!==state)break;
                     pull(root);
-                    if(replaceKey){const item=state.data.items.find(item=>item.key===replaceKey);if(item)item.image_url=url;}
+                    if(replaceKey){
+                        const item=state.data.items.find(item=>item.key===replaceKey);
+                        if(item){
+                            if(item.zoom_urls?.[0]===item.image_url) item.zoom_urls[0]=url;
+                            item.image_url=url;
+                        }
+                    }
                     else{
                         if(state.data.items.length>=200)throw Error('Maximum 200 images per component.');
                         state.data.items.push({key:uid(),source:'upload',title:'',image_url:url});

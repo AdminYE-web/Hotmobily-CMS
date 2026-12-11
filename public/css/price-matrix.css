@@ -17,6 +17,7 @@
 .price-matrix-scroll { width: 100%; overflow-x: auto; }
 .price-matrix table { width: 100%; min-width: 440px; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
 .price-matrix th, .price-matrix td { border: 1px solid #ccc; padding: 10px 8px; text-align: center; font-weight: 400; }
+.price-matrix td { white-space: pre-line; }
 .price-matrix thead th, .price-matrix tbody th { background: #efefef; }
 .price-matrix [hidden] { display: none !important; }
 .price-matrix-note { margin-top: 12px; font-size: 13px; }

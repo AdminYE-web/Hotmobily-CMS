@@ -4,198 +4,69 @@ namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
 use App\Models\Faq;
+use App\Models\FaqCategory;
+use App\Models\FaqDetail;
 use App\Models\Product;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class FaqController extends Controller
 {
-    /**
-     * Product FAQ List
-     *
-     * GET /faq/product
-     */
     public function productIndex()
     {
-        $products = Product::query()
-            ->select([
-                'id',
-                'name',
-                'slug',
-                'product_code',
-            ])
-            ->orderBy('id')
-            ->get();
+        $groups = $this->productGroups()->filter(fn (Faq $group) => filled($group->product_key));
 
-        $productFaqs = Faq::query()
-            ->where('category', 'product')
-            ->where('entry_type', 'product')
-            ->where('is_active', true)
-            ->whereNotNull('question_name')
-            ->where('question_name', '<>', '')
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get([
-                'entry_type',
-                'material',
-                'question_name',
-                'product_link',
-                'product_link_text',
-            ]);
-
-        $products->each(function (Product $product) use ($productFaqs): void {
-            $faq = $productFaqs->first(
-                fn (Faq $faq): bool => ($faq->entry_type ?? 'faq') === 'product'
-                    && $this->faqBelongsToProduct($faq, $product)
-            ) ?? $productFaqs->first(
-                fn (Faq $faq): bool => $this->faqBelongsToProduct($faq, $product)
-            );
-
-            $product->question_name = $faq?->question_name;
-        });
-
-        return view(
-            'faq.product',
-            compact('products')
-        );
+        return view('faq.product', compact('groups'));
     }
 
-    /**
-     * Shared FAQ category detail page.
-     *
-     * GET /faq/order
-     * GET /faq/delivery
-     * GET /faq/payment
-     */
     public function categoryShow(string $category)
     {
         $category = Str::lower(trim($category));
+        $categoryRow = FaqCategory::where('url', $category.'.php')->firstOrFail();
+        $faqs = FaqDetail::visible()->ordered()
+            ->whereHas('faq', fn ($query) => $query->where('category_id', $categoryRow->id)->where('is_active', true))
+            ->get();
 
-        $titles = [
-            'order' => 'ご注文につきまして',
-            'delivery' => '納期・配送につきまして',
-            'payment' => 'お支払いにつきまして',
-        ];
-
-        if (! isset($titles[$category])) {
-            abort(404);
-        }
-
-        $faqs = Faq::query()
-            ->where('category', $category)
-            ->where('entry_type', 'faq')
-            ->where('is_active', true)
-            ->whereNotNull('question')
-            ->where('question', '<>', '')
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get([
-                'id',
-                'question',
-                'answer',
-            ]);
-
-        return view(
-            'faq.category-show',
-            [
-                'category' => $category,
-                'pageTitle' => $titles[$category],
-                'faqs' => $faqs,
-            ]
-        );
+        return view('faq.category-show', [
+            'category' => $category,
+            'pageTitle' => $categoryRow->category_name,
+            'faqs' => $faqs,
+        ]);
     }
 
     public function productShow(Product $product)
     {
-        $productEntries = Faq::query()
-            ->where('category', 'product')
-            ->where('entry_type', 'product')
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get([
-                'id',
-                'entry_type',
-                'material',
-                'product_link',
-                'product_link_text',
-                'question_name',
-            ])
-            ->filter(
-                fn (Faq $faq): bool => $this->faqBelongsToProduct($faq, $product)
-            )
-            ->values();
+        $productFaq = $this->matchingGroup($this->productGroups(), $product);
+        $faqs = $productFaq?->details()->visible()->ordered()->get() ?? collect();
 
-        $productFaq = $productEntries->first();
-
-        $faqs = Faq::query()
-            ->where('category', 'product')
-            ->where('entry_type', 'faq')
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get([
-                'id',
-                'product_id',
-                'material',
-                'question',
-                'answer',
-            ])
-            ->filter(
-                function (Faq $faq) use ($product, $productFaq): bool {
-                    if (trim((string) $faq->question) === '') {
-                        return false;
-                    }
-
-                    if ($productFaq && $faq->product_id !== null) {
-                        return (int) $faq->product_id === (int) $productFaq->id;
-                    }
-
-                    if ($faq->product_id !== null) {
-                        return false;
-                    }
-
-                    return $this->faqBelongsToProduct($faq, $product);
-                }
-            )
-            ->values();
-
-        return view(
-            'faq.product-show',
-            [
-                'product' => $product,
-                'faqs' => $faqs,
-                'productFaq' => $productFaq,
-            ]
-        );
+        return view('faq.product-show', compact('product', 'faqs', 'productFaq'));
     }
 
-    private function faqBelongsToProduct(Faq $faq, Product $product): bool
+    public function productTopic(Request $request)
     {
-        $material = Str::lower(trim((string) $faq->material));
+        $key = (string) $request->string('code');
+        $productFaq = Faq::forCategory('product')->where('is_active', true)
+            ->where('product_key', $key)->ordered()->firstOrFail();
+        $productKey = $key === 'rubber' ? 'rubberstrap' : $key;
+        $product = Product::where('slug', $productKey)->orWhere('product_code', $key)->first();
+        $faqs = $productFaq->details()->visible()->ordered()->get();
 
-        if ($material === '') {
-            return false;
-        }
+        return view('faq.product-show', compact('product', 'faqs', 'productFaq'));
+    }
 
-        foreach ([
-            $product->product_code,
-            $product->slug,
-            $product->name,
-        ] as $value) {
-            $productKey = Str::lower(trim((string) $value));
+    private function productGroups(): Collection
+    {
+        return Faq::forCategory('product')->where('is_active', true)->ordered()->get();
+    }
 
-            if (
-                $productKey !== ''
-                && (
-                    $productKey === $material
-                    || Str::contains($productKey, $material)
-                    || Str::contains($material, $productKey)
-                )
-            ) {
-                return true;
-            }
-        }
+    private function matchingGroup(Collection $groups, Product $product): ?Faq
+    {
+        $keys = collect([$product->product_code, $product->slug, $product->name])
+            ->map(fn ($value) => Str::lower(trim((string) $value)))->filter()->all();
 
-        return false;
+        // The original records use "rubber" for the rubberstrap product.
+        return $groups->first(fn (Faq $group) => in_array(Str::lower(trim((string) $group->product_key)), $keys, true))
+            ?? (in_array('rubberstrap', $keys, true) ? $groups->firstWhere('product_key', 'rubber') : null);
     }
 }
