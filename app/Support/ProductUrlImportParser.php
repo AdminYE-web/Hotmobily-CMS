@@ -158,10 +158,11 @@ class ProductUrlImportParser
                 continue;
             }
             if ($consumedThrough) {
-                if ($node->isSameNode($consumedThrough)) {
-                    $consumedThrough = null;
+                // A grouped section may consume just the element that started it.
+                if (! $node->previousElementSibling?->isSameNode($consumedThrough)) {
+                    continue;
                 }
-                continue;
+                $consumedThrough = null;
             }
             $tag = strtolower($node->tagName);
             $classes = ' '.preg_replace('/\s+/', ' ', $node->getAttribute('class')).' ';
@@ -202,7 +203,7 @@ class ProductUrlImportParser
                 array_push($result, ...$this->thoughtBubble($node));
                 continue;
             }
-            if ($insideAccordion && $hasClass('exc_pro') && ($gallery = $this->attachmentGallery($node)) !== null) {
+            if ($hasClass('exc_pro') && ($gallery = $this->attachmentGallery($node, $insideAccordion)) !== null) {
                 $result[] = $this->block('attachment_gallery', $gallery);
                 continue;
             }
@@ -240,6 +241,10 @@ class ProductUrlImportParser
                 }
                 continue;
             }
+            if ($hasClass('top-contrainer') && ($features = $this->productFeatureCards($node)) !== null) {
+                $result[] = $this->block('product_features', ['appearance' => 'cards', 'items' => $features]);
+                continue;
+            }
             if ($tag === 'h3' && ($features = $this->productFeatures($node)) !== null) {
                 [$items, $consumedThrough] = $features;
                 $result[] = $this->block('product_features', ['items' => $items]);
@@ -248,6 +253,11 @@ class ProductUrlImportParser
             if ($hasClass('d-flex') && ($blogs = $this->relatedBlogs($node)) !== null) {
                 [$articles, $consumedThrough] = $blogs;
                 $result[] = $this->block('related_blogs', ['articles' => $articles]);
+                continue;
+            }
+            if ($tag === 'div' && ($reviews = $this->productReviews($node)) !== null) {
+                [$productType, $consumedThrough] = $reviews;
+                $result[] = $this->block('review', ['review_product_type' => $productType]);
                 continue;
             }
             if ($hasClass('flex-container') && ($buttons = $this->resourceButtons($node)) !== null) {
@@ -317,6 +327,11 @@ class ProductUrlImportParser
             }
 
             if ($hasClass('d-flex') && ($pair = $this->photoPair($node)) !== null) {
+                $result[] = $pair;
+                continue;
+            }
+
+            if ($hasClass('row-slider') && ($pair = $this->singleSlidePhotoPair($node)) !== null) {
                 $result[] = $pair;
                 continue;
             }
@@ -432,8 +447,11 @@ class ProductUrlImportParser
                         continue;
                     }
                     $content = ['text' => mb_substr($headingText, 0, 1000)];
-                    $isAuroraH2 = $tag === 'h2' && rtrim($this->source->getPath(), '/') === '/products/acrylic/aurora';
-                    if ($isAuroraH2 && preg_match('/(?:^| )feature([1-3])(?: |$)/', $classes, $feature)) {
+                    $usesAcrylicHeadingStyles = $tag === 'h2' && in_array(rtrim($this->source->getPath(), '/'), [
+                        '/products/acrylic/aurora',
+                        '/products/acrylic/rainbow',
+                    ], true);
+                    if ($usesAcrylicHeadingStyles && preg_match('/(?:^| )feature([1-3])(?: |$)/', $classes, $feature)) {
                         $content['icon_url'] = 'https://hotmobily.jp/products/images/wappen/feature-wappen-0'.$feature[1].'.webp';
                         $this->images[$content['icon_url']] = true;
                         $content['heading_style'] = array_replace(HeadingContent::defaults(), [
@@ -442,7 +460,7 @@ class ProductUrlImportParser
                             'text_color' => '#281600',
                             'show_underline' => false,
                         ]);
-                    } elseif ($isAuroraH2 && $parent instanceof DOMElement && $parent->getAttribute('id') === 'content_wrapper'
+                    } elseif ($usesAcrylicHeadingStyles && $parent instanceof DOMElement && $parent->getAttribute('id') === 'content_wrapper'
                         && trim($classes) === '' && ! $node->hasAttribute('style')) {
                         $content['heading_style'] = HeadingContent::sectionBarStyle();
                     } elseif ($hasClass('title-orange')) {
@@ -501,6 +519,11 @@ class ProductUrlImportParser
             }
             if ($tag === 'hr') {
                 $result[] = $this->block('divider', []);
+                continue;
+            }
+
+            if (($hasClass('twitter-tweet') || $hasClass('flex-container')) && ($posts = $this->xPosts($node)) !== null) {
+                $result[] = $this->block('x_posts', ['items' => $posts], ['x_columns' => min(3, count($posts))]);
                 continue;
             }
 
@@ -851,6 +874,24 @@ class ProductUrlImportParser
         return $block;
     }
 
+    private function singleSlidePhotoPair(DOMElement $grid): ?array
+    {
+        if ($this->xpath->query('./*/swiper-container/swiper-slide/img', $grid)->length !== 2) {
+            return null;
+        }
+
+        $row = $this->swatchRow($grid, 'flex-item', 2);
+        if ($row === null || ! $row['zoom'] || ! $row['hint'] || count($row['swatches']) !== 2
+            || in_array('', array_column($row['swatches'], 'label'), true)) {
+            return null;
+        }
+
+        $block = $this->swatchBlock($row, 2, 15, mobileColumns: 1);
+        $block['settings'] += ['swatch_width' => 600, 'swatch_limit_column_width' => true];
+
+        return $block;
+    }
+
     private function styledSwatchGrid(DOMElement $grid, bool $isLuggageColorGrid): ?array
     {
         if ($isLuggageColorGrid) {
@@ -1145,7 +1186,80 @@ class ProductUrlImportParser
         return $articles ? [$articles, $lastRow] : null;
     }
 
-    private function attachmentGallery(DOMElement $wrapper): ?array
+    private function xPosts(DOMElement $node): ?array
+    {
+        $quotes = $node->tagName === 'blockquote' ? [$node] : iterator_to_array($this->xpath->query(
+            './div[count(*[not(self::script)])=1]/blockquote[contains(concat(" ",normalize-space(@class)," ")," twitter-tweet ")]',
+            $node
+        ));
+        if ($quotes === [] || count($quotes) > 50
+            || ($node->tagName !== 'blockquote' && count($quotes) !== $node->childElementCount)) {
+            return null;
+        }
+
+        $posts = [];
+        foreach ($quotes as $quote) {
+            $link = $this->xpath->query('./a[@href][last()]', $quote)->item(0);
+            $url = $link ? $this->absolute($link->getAttribute('href')) : null;
+            if (! $url || ! ($post = XPostsContent::post($url))) {
+                return null;
+            }
+            $paragraphs = [];
+            foreach ($this->xpath->query('./p', $quote) as $paragraph) {
+                $copy = $paragraph->cloneNode(true);
+                foreach (iterator_to_array($copy->getElementsByTagName('br')) as $break) {
+                    $break->parentNode->replaceChild($copy->ownerDocument->createTextNode("\n"), $break);
+                }
+                $paragraphs[] = trim($copy->textContent);
+            }
+            $posts[] = [
+                'id' => 'post-'.Str::uuid(),
+                'url' => $post['url'],
+                'excerpt' => mb_substr(implode("\n\n", $paragraphs), 0, 5000),
+            ];
+        }
+
+        return $posts;
+    }
+
+    private function productReviews(DOMElement $wrapper): ?array
+    {
+        $cards = $this->xpath->query('./div[contains(concat(" ",normalize-space(@class)," ")," reviews_area ")]', $wrapper);
+        if ($cards->length === 0 || $cards->length !== $wrapper->childElementCount) {
+            return null;
+        }
+
+        $productTypes = [];
+        foreach ($cards as $card) {
+            $type = $this->xpath->query('./div[contains(concat(" ",normalize-space(@class)," ")," reviews_box ")]'
+                .'/p[contains(concat(" ",normalize-space(@class)," ")," star ")]'
+                .'/span[contains(concat(" ",normalize-space(@class)," ")," product_type ")]', $card)->item(0);
+            if (! $type) {
+                return null;
+            }
+            $value = $this->plain($type);
+            if ($value !== '' && $value !== '-') {
+                $productTypes[$value] = true;
+            }
+        }
+        if (count($productTypes) !== 1) {
+            return null;
+        }
+        $productType = (string) array_key_first($productTypes);
+        if (mb_strlen($productType) > 100) {
+            return null;
+        }
+
+        $more = $wrapper->nextElementSibling;
+        $moreLink = $more?->childElementCount === 1 ? $more->firstElementChild : null;
+        $href = $moreLink?->tagName === 'a' ? $this->absolute($moreLink->getAttribute('href')) : null;
+        $isReviewIndex = $href && rtrim(parse_url($href, PHP_URL_PATH) ?? '', '/') === '/reviews'
+            && in_array(parse_url($href, PHP_URL_HOST), [$this->source->getHost(), 'hotmobily.jp', 'www.hotmobily.jp'], true);
+
+        return [$productType, $isReviewIndex ? $more : null];
+    }
+
+    private function attachmentGallery(DOMElement $wrapper, bool $insideAccordion): ?array
     {
         $rows = $this->xpath->query('./div[contains(concat(" ",normalize-space(@class)," ")," swiper-container ")]/div[contains(concat(" ",normalize-space(@class)," ")," row ")]', $wrapper);
         if ($rows->length !== 1) {
@@ -1189,7 +1303,7 @@ class ProductUrlImportParser
             'title' => '',
             'description' => '',
             'display_mode' => $hasExpander ? 'height' : 'all',
-            'collapsed_height' => 325,
+            ...($insideAccordion ? ['collapsed_height' => 325] : []),
             'zoom_label' => mb_substr($zoomLabel, 0, 255),
             'items' => $items,
         ]);
@@ -1315,6 +1429,40 @@ class ProductUrlImportParser
         }
 
         return [$content, $grid, $moreLink];
+    }
+
+    private function productFeatureCards(DOMElement $wrapper): ?array
+    {
+        if ($wrapper->childElementCount < 2) {
+            return null;
+        }
+
+        $items = [];
+        foreach ($this->xpath->query('./*', $wrapper) as $card) {
+            $link = $this->xpath->query('./a[@href][img]', $card)->item(0);
+            $badge = $this->xpath->query('./div/p[contains(concat(" ",normalize-space(@class)," ")," prodate ")]', $card)->item(0);
+            $title = $badge?->nextElementSibling;
+            $description = $this->xpath->query('./div/p[contains(concat(" ",normalize-space(@class)," ")," new-textz ")]', $card)->item(0);
+            $url = $link ? $this->absolute($link->getAttribute('href')) : null;
+            if ($card->childElementCount !== 2 || ! $url || strlen($url) > 2048 || $title?->tagName !== 'span'
+                || ! $description || $description->parentNode->childElementCount !== 3) {
+                return null;
+            }
+            $image = $this->image($link->getElementsByTagName('img')->item(0), $link);
+            if (! $image) {
+                return null;
+            }
+            $items[] = [
+                'title' => mb_substr($this->plain($title), 0, 255),
+                'label' => mb_substr($this->plain($badge), 0, 80),
+                'image_url' => $image['image_url'],
+                'alt' => $image['alt'],
+                'link_url' => $url,
+                'description' => $description->ownerDocument->saveHTML($description),
+            ];
+        }
+
+        return $items;
     }
 
     private function productFeatures(DOMElement $heading): ?array

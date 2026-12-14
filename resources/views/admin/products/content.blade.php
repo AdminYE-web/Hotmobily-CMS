@@ -154,7 +154,7 @@
 <link rel="stylesheet" href="{{ asset('css/usage-examples.css') }}">
 <link rel="stylesheet" href="{{ asset('css/product-catalog.css') }}">
 <link rel="stylesheet" href="{{ asset('css/custom-faq.css') }}">
-<link rel="stylesheet" href="{{ asset('css/x-posts.css') }}">
+<link rel="stylesheet" href="{{ asset('css/x-posts.css') }}?v={{ filemtime(public_path('css/x-posts.css')) }}">
 
 @if ($hasVisualEditor)
     <link rel="stylesheet" href="{{ asset('admin/css/product-content-visual-editor.css') }}">
@@ -2192,7 +2192,7 @@
 <script src="{{ asset('admin/js/product-features-editor.js') }}?v={{ filemtime(public_path('admin/js/product-features-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/product-catalog-editor.js') }}"></script>
 <script src="{{ asset('admin/js/custom-faq-editor.js') }}"></script>
-<script src="{{ asset('admin/js/x-posts-editor.js') }}"></script>
+<script src="{{ asset('admin/js/x-posts-editor.js') }}?v={{ filemtime(public_path('admin/js/x-posts-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/product-details-price-editor.js') }}?v={{ filemtime(public_path('admin/js/product-details-price-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/text-link-download-editor.js') }}?v={{ filemtime(public_path('admin/js/text-link-download-editor.js')) }}"></script>
 
@@ -3815,7 +3815,7 @@ document.addEventListener(
                     break;
 
                 case 'x_posts':
-                    fields = window.XPostsEditor.render(block.id, blockContent, @json(\App\Support\XPostsContent::defaults()));
+                    fields = window.XPostsEditor.render(block.id, blockContent, @json(\App\Support\XPostsContent::defaults()), block.settings?.x_columns);
                     break;
 
                 case 'product_anatomy':

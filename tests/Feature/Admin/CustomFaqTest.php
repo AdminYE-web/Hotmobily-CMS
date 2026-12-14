@@ -17,6 +17,14 @@ use Tests\TestCase;
 
 class CustomFaqTest extends TestCase
 {
+    public function test_legacy_question_markup_is_displayed_as_plain_text(): void
+    {
+        $detail = new FaqDetail(['question' => '<p>&nbsp;オリジナルデザイン？<br>サイズ &amp; 色</p>']);
+
+        $this->assertSame("オリジナルデザイン？\nサイズ & 色", $detail->formattedQuestion());
+        $this->assertSame('<p>&nbsp;オリジナルデザイン？<br>サイズ &amp; 色</p>', $detail->question);
+    }
+
     public function test_admin_writes_legacy_faq_group_and_question_with_separate_ids(): void
     {
         DB::table('faq_category')->insert(['id' => 1, 'category_name' => 'Products', 'url' => 'product.php']);

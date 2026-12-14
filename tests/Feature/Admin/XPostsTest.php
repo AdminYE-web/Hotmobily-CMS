@@ -51,7 +51,7 @@ class XPostsTest extends TestCase
         return array_replace(XPostsContent::defaults(), [
             'title' => 'Customer posts', 'description' => '<p><strong>From our customers</strong></p><script>bad()</script>',
             'items' => [
-                ['id' => 'post1', 'url' => 'https://twitter.com/etowarlukarzas/status/1738063253954232607?ref_src=twsrc%5Etfw', 'note' => 'Read customer post'],
+                ['id' => 'post1', 'url' => 'https://twitter.com/etowarlukarzas/status/1738063253954232607?ref_src=twsrc%5Etfw', 'note' => 'Read customer post', 'excerpt' => 'Photo from the customer'],
                 ['id' => 'post2', 'url' => 'https://x.com/panda8hiro/status/1743126711661903912/photo/1', 'note' => ''],
             ],
         ]);
@@ -95,8 +95,10 @@ class XPostsTest extends TestCase
         $product = $this->product();
         $data = $this->data();
         $data['items'] = array_reverse($data['items']);
+        $data['x_columns'] = 2;
         $this->putJson('/api/v1/admin/products/'.$product->id.'/page', ['blocks' => ['xp1' => $data, 'xp2' => $data]])->assertOk();
         $this->getJson('/api/v1/admin/products/'.$product->id.'/page')->assertOk()->assertJsonPath('data.content.blocks.xp1.items.0.post_id', '1743126711661903912');
+        $this->assertSame(2, $product->page()->first()->draft_content_json['blocks']['xp1']['x_columns']);
         $this->assertNull($product->page()->first()->published_content_json);
         $this->postJson('/api/v1/admin/products/'.$product->id.'/page/publish')->assertOk();
         $page = $product->page()->first();
@@ -143,12 +145,13 @@ class XPostsTest extends TestCase
         $data['items'][0]['note'] = '<script>bad()</script>';
         $html = view('products.show', [
             'product' => new Product(['name' => 'X posts product', 'slug' => 'x-posts']),
-            'layout' => $this->layout(), 'contents' => ['xp1' => $data, 'xp2' => $data], 'publishedAt' => null,
+            'layout' => $this->layout(), 'contents' => ['xp1' => $data + ['x_columns' => 2], 'xp2' => $data], 'publishedAt' => null,
         ])->render();
         $this->assertSame(2, substr_count($html, 'class="x-posts"'));
-        $this->assertStringContainsString('data-xp-columns="3" data-xp-theme="dark" data-xp-conversation="all"', $html);
+        $this->assertStringContainsString('data-xp-columns="2" data-xp-theme="dark" data-xp-conversation="all"', $html);
         $this->assertStringContainsString('data-xp-columns="1" data-xp-theme="light" data-xp-conversation="none"', $html);
-        $this->assertSame(4, substr_count($html, 'data-xp-fallback href='));
+        $this->assertSame(4, substr_count($html, 'data-xp-fallback>'));
+        $this->assertSame(2, substr_count($html, '<p class="xp-excerpt">Photo from the customer</p>'));
         $this->assertStringContainsString('target="_blank" rel="noopener noreferrer"', $html);
         $this->assertStringContainsString('&lt;script&gt;bad()&lt;/script&gt;', $html);
         $this->assertStringNotContainsString('<script>bad()</script>', $html);

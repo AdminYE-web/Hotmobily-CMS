@@ -58,7 +58,7 @@
 <link rel="stylesheet" href="{{ asset('css/product-features.css') }}?v={{ filemtime(public_path('css/product-features.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/product-catalog.css') }}">
     <link rel="stylesheet" href="{{ asset('css/custom-faq.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/x-posts.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/x-posts.css') }}?v={{ filemtime(public_path('css/x-posts.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/product-details-price.css') }}?v={{ filemtime(public_path('css/product-details-price.css')) }}">
 
 
@@ -2653,7 +2653,7 @@
     <script src="{{ asset('js/attachment-gallery.js') }}?v={{ filemtime(public_path('js/attachment-gallery.js')) }}"></script>
     <script src="{{ asset('js/multi-photo-carousel.js') }}?v={{ filemtime(public_path('js/multi-photo-carousel.js')) }}"></script>
     <script src="{{ asset('js/product-catalog.js') }}"></script>
-    <script src="{{ asset('js/x-posts.js') }}"></script>
+    <script src="{{ asset('js/x-posts.js') }}?v={{ filemtime(public_path('js/x-posts.js')) }}"></script>
     @if ($product->slug === 'rubberstrap' && empty($orderSteps) && empty($importContentPreview))
         <script type="text/javascript" src="/js/_setToInput_2026.js?v=1.01"></script>
         <script type="text/javascript" src="/js/validation_new.js?v=1.11"></script>

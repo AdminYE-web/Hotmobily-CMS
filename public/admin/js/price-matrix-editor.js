@@ -10,9 +10,10 @@
         {id:'product',label:'Use product Price Display'},
         {id:'with_tax',label:'With Tax'},
         {id:'without_tax',label:'Without Tax'},
-        {id:'both',label:'With Tax + Without Tax (2 lines)'},
+        {id:'both',label:'With Tax + Without Tax (2 lines) — 1,075 / 978(税抜)'},
     ];
     const formatPrice = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+    const taxMode = state => state.data.tax_display === 'product' ? state.productTaxDisplay : state.data.tax_display;
 
     function linkedPrice(state, ruleId, quantity) {
         const rule = state.rules.get(String(ruleId));
@@ -20,11 +21,12 @@
         const tier = state.resolveTier(rule, quantity);
         if (!tier) return {value:'', warning:quantity ? 'No price tier for this quantity' : ''};
         if (tier.max_quantity != null) return {value:'', warning:'Fixed total tiers can be displayed in a Custom Table'};
-        const taxDisplay = state.data.tax_display === 'product' ? state.productTaxDisplay : state.data.tax_display;
-        if (taxDisplay === 'both') {
+        const taxDisplay = taxMode(state);
+        if (taxDisplay === 'both' && tier.unit_price_with_tax != null && tier.unit_price != null) {
             return {value:formatPrice.format(tier.unit_price_with_tax), secondary:formatPrice.format(tier.unit_price)+'(税抜)', warning:''};
         }
-        return {value:String(Number(tier[taxDisplay === 'without_tax' ? 'unit_price' : 'unit_price_with_tax'])), warning:''};
+        const value = tier[taxDisplay === 'without_tax' ? 'unit_price' : 'unit_price_with_tax'];
+        return {value:value == null ? '' : String(Number(value)), warning:''};
     }
 
     function renderPriceSource(state, variant, size) {
@@ -43,11 +45,19 @@
         const rule = variant.price_rules?.[size.id];
         const manual = row.prices[size.id] ?? '';
         const price = rule ? linkedPrice(state,rule,row.quantity) : {value:manual,warning:''};
-        const showBoth = rule && state.data.tax_display === 'both';
-        return `<td><input type="${showBoth ? 'text' : 'number'}" ${showBoth ? '' : 'min="0" max="999999999.99" step="0.01"'} class="form-control form-control-sm"
-            aria-label="Price ${index+1} ${esc(size.label)}" data-pm-price="${esc(size.id)}" data-pm-manual="${esc(manual)}"
+        const twoLines = taxMode(state) === 'both';
+        const showLinkedPair = rule && twoLines;
+        const showManualPair = !rule && twoLines;
+        const withTax = row.prices_with_tax?.[size.id] ?? '';
+        const cellLabel = `${index + 1} ${esc(size.label)}`;
+        const amountInput = 'type="number" min="0" max="999999999.99" step="0.01"';
+        return `<td>${showManualPair ? `<input ${amountInput} class="form-control form-control-sm mb-1"
+            aria-label="With tax ${cellLabel}" placeholder="With tax" data-pm-with-tax value="${esc(withTax)}">` : ''}
+            <input ${showLinkedPair ? 'type="text"' : amountInput} class="form-control form-control-sm"
+            aria-label="${showManualPair ? 'Without tax' : 'Price'} ${cellLabel}" ${showManualPair ? 'placeholder="Without tax"' : ''}
+            data-pm-price="${esc(size.id)}" data-pm-manual="${esc(manual)}" data-pm-saved-with-tax="${esc(withTax)}"
             value="${esc(price.value)}" ${rule ? 'readonly placeholder="—"' : ''}>
-            ${showBoth ? `<small class="d-block" data-pm-secondary-price>${esc(price.secondary)}</small>` : ''}
+            ${showLinkedPair ? `<small class="d-block" data-pm-secondary-price>${esc(price.secondary)}</small>` : ''}
             ${rule ? `<small class="text-danger" data-pm-rule-warning>${esc(price.warning)}</small>` : ''}
         </td>`;
     }
@@ -128,6 +138,10 @@
                 const value=input.readOnly ? input.dataset.pmManual : input.value;
                 return [input.dataset.pmPrice,value===''?null:value];
             })),
+            prices_with_tax:Object.fromEntries([...tr.querySelectorAll('[data-pm-price]')].map(input => [
+                input.dataset.pmPrice,
+                input.parentElement.querySelector('[data-pm-with-tax]')?.value ?? input.dataset.pmSavedWithTax,
+            ]).filter(([, value]) => value !== '')),
         }));
         if(state.canLink){
             variant.price_rules=Object.fromEntries([...root.querySelectorAll('[data-pm-price-rule]')]
@@ -152,9 +166,10 @@
             <div class="pm-editor-toolbar"><strong>Price Matrix</strong><button type="button" class="btn btn-sm btn-outline-primary" data-pm-action="preset">Load Acrylic prices</button>
             <small>Reference: <a href="https://hotmobily.jp/products/acrylic/" target="_blank" rel="noopener">Acrylic</a> · captured 2026-10-15. Review prices before publishing.</small></div>
             <div class="row">${Object.entries(meta).map(([key,label])=>`<div class="col-md-6 form-group"><label>${label}</label><input class="form-control" data-pm-meta="${key}" maxlength="2000" value="${esc(data[key])}"></div>`).join('')}</div>
-            ${state.canLink ? `<label class="form-group d-block">Linked prices tax display
+            <label class="form-group d-block">Price display format
                 <select class="form-control" data-pm-meta="tax_display">${selectOptions(taxOptions,data.tax_display)}</select>
-            </label>` : ''}
+                <small class="text-muted">For two-line manual prices, enter both amounts. Cells with only one amount keep their single-line display.</small>
+            </label>
             <div class="form-group pm-description-field"><label for="pm-description-${esc(id)}">Description</label><textarea id="pm-description-${esc(id)}" class="form-control" data-pm-meta="description" rows="6" maxlength="50000">${esc(data.description)}</textarea></div>
             <div class="pm-editor-toolbar"><h5>Option groups</h5><button type="button" class="btn btn-sm btn-outline-primary" data-pm-action="add-group" ${data.option_groups.length>=12?'disabled':''}>+ Add option group</button></div>
             <small class="d-block text-muted">Create groups such as Delivery, Print, or Material. Radio buttons select the storefront defaults. Up to 12 groups and 20 options per group.</small>
@@ -213,21 +228,22 @@
             initDescription(root);if(root.dataset.pmBound)return;root.dataset.pmBound='1';
             root.addEventListener('keydown',event=>{
                 if(event.key!=='Enter'||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
-                if(!event.target.matches('[data-pm-quantity], [data-pm-price]'))return;
+                const cellInputs = '[data-pm-quantity], [data-pm-price], [data-pm-with-tax]';
+                if(!event.target.matches(cellInputs))return;
                 event.preventDefault();
                 if(event.repeat)return;
                 const state=states.get(root.dataset.blockId);
                 const currentRow=event.target.closest('[data-pm-row]');
                 const index=Number(currentRow.dataset.pmRow)+1;
-                const column=[...currentRow.querySelectorAll('[data-pm-quantity], [data-pm-price]')].indexOf(event.target);
+                const column=[...currentRow.querySelectorAll(cellInputs)].indexOf(event.target);
                 const nextRow=currentRow.nextElementSibling;
                 if(nextRow){
-                    nextRow.querySelectorAll('[data-pm-quantity], [data-pm-price]')[column].focus();
+                    nextRow.querySelectorAll(cellInputs)[column].focus();
                     return;
                 }
                 try {
                     pull(root);insertRow(state,index);refresh(root);
-                    root.querySelectorAll('[data-pm-row]')[index].querySelectorAll('[data-pm-quantity], [data-pm-price]')[column].focus();
+                    root.querySelectorAll('[data-pm-row]')[index].querySelectorAll(cellInputs)[column].focus();
                     root.dispatchEvent(new Event('change',{bubbles:true}));
                 }catch(error){const box=root.querySelector('.pm-editor-error');box.hidden=false;box.textContent=error.message;}
             });
@@ -282,7 +298,10 @@
                         if(items.length<=1)return;if(!confirm('Remove this option and its associated prices?'))return;items.splice(index,1);
                         if(!group)data.variants.forEach(v=>{
                             if (v.price_rules) delete v.price_rules[option];
-                            v.rows.forEach(row=>delete row.prices[option]);
+                            v.rows.forEach(row=>{
+                                delete row.prices[option];
+                                if (row.prices_with_tax) delete row.prices_with_tax[option];
+                            });
                         });
                         else{data.variants=data.variants.filter(v=>v.selections[group.id]!==option);if(group.default_option===option)group.default_option=items[0].id;if(state.selected[group.id]===option)state.selected[group.id]=items[0].id;}
                     }else if(action==='up-option'||action==='down-option'){

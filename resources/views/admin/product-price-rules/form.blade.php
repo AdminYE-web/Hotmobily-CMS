@@ -64,7 +64,7 @@
                 <h2>Rule Information</h2>
                 <div class="form-row">
                     <div class="form-group col-md-6">
-                        <label for="product_id">Product <span class="text-danger">*</span></label>
+                        <label id="product-id-label" for="product_id">Product <span class="text-danger">*</span></label>
                         <select id="product_id" name="product_id" class="form-control @error('product_id') is-invalid @enderror" required>
                             <option value="">-- Select Product --</option>
                             @foreach ($products as $product)
@@ -73,6 +73,12 @@
                                 </option>
                             @endforeach
                         </select>
+                        @include('admin.partials.searchable-select', [
+                            'selectId' => 'product_id',
+                            'labelId' => 'product-id-label',
+                            'searchLabel' => 'Search products by name or slug',
+                            'searchPlaceholder' => 'Search by name or slug',
+                        ])
                         @error('product_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
 
@@ -153,6 +159,7 @@
 @endsection
 
 @push('styles')
+    <link rel="stylesheet" href="{{ asset('admin/css/searchable-select.css') }}?v={{ filemtime(public_path('admin/css/searchable-select.css')) }}">
     <style>
         .product-price-rule-form { max-width: 1280px; }
         .rule-section { border-top: 1px solid #dce1e9; padding: 1.35rem 0 1.55rem; }
@@ -180,10 +187,12 @@
 
 @push('scripts')
     <script src="{{ asset('admin/js/price-tier-csv.js') }}?v={{ filemtime(public_path('admin/js/price-tier-csv.js')) }}"></script>
+    <script src="{{ asset('admin/js/searchable-select.js') }}?v={{ filemtime(public_path('admin/js/searchable-select.js')) }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const catalog = @json($productCatalog);
             const productSelect = document.getElementById('product_id');
+            window.bindAdminSearchableSelect?.(productSelect);
             const scope = document.getElementById('applies_to');
             const requiredOptions = document.getElementById('required-options');
             const conditionOptions = document.getElementById('condition-options');

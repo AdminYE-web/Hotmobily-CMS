@@ -151,6 +151,8 @@ class PriceMatrixContent
             'variants.*.rows.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
             'variants.*.rows.*.prices' => ['present', 'array', 'max:20'],
             'variants.*.rows.*.prices.*' => ['nullable', 'regex:/^\d{1,9}(\.\d{1,2})?$/'],
+            'variants.*.rows.*.prices_with_tax' => ['sometimes', 'array', 'max:20'],
+            'variants.*.rows.*.prices_with_tax.*' => ['nullable', 'regex:/^\d{1,9}(\.\d{1,2})?$/'],
         ];
         Validator::make($data, $rules)->validate();
         $clean = [];
@@ -200,11 +202,21 @@ class PriceMatrixContent
                 }
                 $quantities[$quantity] = true;
                 $prices = [];
+                $pricesWithTax = [];
                 foreach ($clean['sizes'] as $size) {
-                    $value = $row['prices'][$size['id']] ?? null;
-                    $prices[$size['id']] = $value === null || $value === '' ? null : (string) $value;
+                    $id = $size['id'];
+                    $value = $row['prices'][$id] ?? null;
+                    $prices[$id] = $value === null || $value === '' ? null : (string) $value;
+                    $withTax = $row['prices_with_tax'][$id] ?? null;
+                    if ($withTax !== null && $withTax !== '') {
+                        $pricesWithTax[$id] = (string) $withTax;
+                    }
                 }
-                $rows[] = ['quantity' => $quantity, 'prices' => $prices];
+                $rows[] = [
+                    'quantity' => $quantity,
+                    'prices' => $prices,
+                    ...($pricesWithTax !== [] ? ['prices_with_tax' => $pricesWithTax] : []),
+                ];
             }
             $priceRules = [];
             foreach ($clean['sizes'] as $size) {
@@ -231,11 +243,18 @@ class PriceMatrixContent
 
         foreach ($matrix['variants'] as &$variant) {
             foreach ($variant['rows'] as &$row) {
+                if ($taxDisplay === 'both') {
+                    foreach ($row['prices_with_tax'] ?? [] as $size => $withTax) {
+                        $row['prices'][$size] = isset($row['prices'][$size])
+                            ? self::twoLinePrice((float) $withTax, (float) $row['prices'][$size])
+                            : CustomTablePrices::formatAmount((float) $withTax);
+                    }
+                }
+                unset($row['prices_with_tax']);
                 foreach ($variant['price_rules'] ?? [] as $size => $ruleId) {
                     $tier = CustomTablePrices::amountsForQuantity($tiersByRule[$ruleId] ?? [], (int) $row['quantity']);
                     if ($taxDisplay === 'both' && ! isset($tier['max_quantity']) && isset($tier['unit_price_with_tax'], $tier['unit_price'])) {
-                        $row['prices'][$size] = CustomTablePrices::formatAmount((float) $tier['unit_price_with_tax'])."\n"
-                            .CustomTablePrices::formatAmount((float) $tier['unit_price']).'(税抜)';
+                        $row['prices'][$size] = self::twoLinePrice((float) $tier['unit_price_with_tax'], (float) $tier['unit_price']);
                         continue;
                     }
                     $value = isset($tier['max_quantity']) ? null : ($tier[$priceField] ?? null);
@@ -247,5 +266,10 @@ class PriceMatrixContent
         unset($variant);
 
         return $matrix;
+    }
+
+    private static function twoLinePrice(float $withTax, float $withoutTax): string
+    {
+        return CustomTablePrices::formatAmount($withTax)."\n".CustomTablePrices::formatAmount($withoutTax).'(税抜)';
     }
 }

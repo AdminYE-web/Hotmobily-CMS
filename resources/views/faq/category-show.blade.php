@@ -200,7 +200,7 @@
                             </span>
 
                             <div class="faq-category-detail-text">
-                                {!! nl2br(e($faq->question)) !!}
+                                {!! nl2br(e($faq->formattedQuestion())) !!}
                             </div>
 
                         </div>

@@ -27,18 +27,24 @@
     @endif
     <div class="pc-grid" id="{{ $catalogKey }}">
         @foreach($catalog['items'] as $item)
-            @php $visible = $activeCategory === '' || in_array($activeCategory, $item['category_ids'], true); @endphp
+            @php
+                $visible = $activeCategory === '' || in_array($activeCategory, $item['category_ids'], true);
+                $imageUrl = $safeUrl($item['image_url']);
+                if (\App\Support\ProductImportContext::isSourceImage($imageUrl)) {
+                    $imageUrl = \Illuminate\Support\Facades\URL::signedRoute('admin.products.import.preview-image', ['source' => $imageUrl]);
+                }
+            @endphp
             <article class="pc-card" data-pc-categories="{{ json_encode($item['category_ids']) }}" @if(!$visible) hidden @endif>
                 @if($optionCards)
                     <button type="button" class="pc-image-link store-image-modal-trigger"
-                        data-store-image-modal-trigger data-image-modal-src="{{ $safeUrl($item['image_url']) }}"
+                        data-store-image-modal-trigger data-image-modal-src="{{ $imageUrl }}"
                         data-image-modal-alt="{{ $item['alt'] ?: $item['title'] }}" data-image-modal-group="{{ $catalogKey }}">
-                        <img class="pc-photo" src="{{ $safeUrl($item['image_url']) }}" alt="{{ $item['alt'] ?: $item['title'] }}" loading="lazy">
+                        <img class="pc-photo" src="{{ $imageUrl }}" alt="{{ $item['alt'] ?: $item['title'] }}" loading="lazy">
                     </button>
                     <h4 class="pc-title">{{ $item['title'] }}</h4>
                 @else
                     <a class="pc-image-link" href="{{ $safeUrl($item['url']) }}">
-                        <img class="pc-photo" src="{{ $safeUrl($item['image_url']) }}" alt="{{ $item['alt'] ?: $item['title'] }}" width="320" height="320" loading="lazy">
+                        <img class="pc-photo" src="{{ $imageUrl }}" alt="{{ $item['alt'] ?: $item['title'] }}" width="320" height="320" loading="lazy">
                     </a>
                     <h4 class="pc-title"><a href="{{ $safeUrl($item['url']) }}">{{ $item['title'] }}</a></h4>
                 @endif

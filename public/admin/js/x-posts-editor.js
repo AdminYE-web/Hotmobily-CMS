@@ -6,6 +6,9 @@
     function pull(root) {
         const data=states.get(root.dataset.blockId).data;
         root.querySelectorAll('[data-xp-meta]').forEach(input=>data[input.dataset.xpMeta]=input.value);
+        const columns = root.querySelector('[data-xp-columns-select]').value;
+        if (columns) data.x_columns = Number(columns);
+        else delete data.x_columns;
         data.items=[...root.querySelectorAll('[data-xp-item-id]')].map(row=>{
             const item={id:row.dataset.xpItemId};
             row.querySelectorAll('[data-xp-field]').forEach(input=>item[input.dataset.xpField]=input.value);
@@ -14,11 +17,19 @@
         return data;
     }
     function contents(id) {
-        const data=states.get(id).data;
+        const { data, layoutColumns } = states.get(id);
         return `<div class="xp-editor-error" role="alert" hidden></div>
             <div class="form-group"><label for="xp-${esc(id)}-title">Section title (optional)</label><input id="xp-${esc(id)}-title" class="form-control" data-xp-meta="title" value="${esc(data.title)}" maxlength="255"></div>
             <div class="form-group xp-editor-description"><label for="xp-${esc(id)}-description">Description</label><textarea id="xp-${esc(id)}-description" class="form-control" data-xp-meta="description" rows="5" maxlength="50000">${esc(data.description)}</textarea></div>
-            <p class="small text-muted">Set columns, theme and conversation display in Layout Builder. Paste public X / Twitter post links below. Drag ☰ or use the arrows to reorder.</p>
+            <div class="form-group">
+                <label for="xp-${esc(id)}-columns">Posts per row (desktop)</label>
+                <select id="xp-${esc(id)}-columns" class="form-control" data-xp-columns-select>
+                    <option value="">Use Layout Builder (${layoutColumns})</option>
+                    ${[1, 2, 3].map(columns => `<option value="${columns}" ${Number(data.x_columns) === columns ? 'selected' : ''}>${columns}</option>`).join('')}
+                </select>
+                <small class="text-muted">Mobile uses one column. Narrow layouts use fewer columns to fit the posts.</small>
+            </div>
+            <p class="small text-muted">Paste public X / Twitter post links below. Drag ☰ or use the arrows to reorder.</p>
             <div class="xp-editor-list">${data.items.map((item,index)=>`<div class="xp-editor-item" data-xp-item-id="${esc(item.id)}">
                 <div class="xp-editor-toolbar"><button type="button" class="btn btn-sm btn-outline-secondary xp-item-handle" aria-label="Drag to reorder post">☰</button><strong>Post ${index+1}</strong>
                     <button type="button" class="btn btn-sm btn-light" data-xp-action="up" ${index===0?'disabled':''} aria-label="Move post up">↑</button>
@@ -26,6 +37,7 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-xp-action="duplicate">Duplicate</button>
                     <button type="button" class="btn btn-sm btn-outline-danger" data-xp-action="remove">Remove</button>
                 </div><div class="form-group"><label for="xp-${esc(id)}-${esc(item.id)}-url">Post URL</label><input id="xp-${esc(id)}-${esc(item.id)}-url" class="form-control" data-xp-field="url" value="${esc(item.url)}" maxlength="2048" placeholder="https://x.com/username/status/123456789"></div>
+                <div class="form-group"><label for="xp-${esc(id)}-${esc(item.id)}-excerpt">Fallback post text (optional)</label><textarea id="xp-${esc(id)}-${esc(item.id)}-excerpt" class="form-control" data-xp-field="excerpt" rows="3" maxlength="5000">${esc(item.excerpt)}</textarea></div>
                 <div class="form-group mb-0"><label for="xp-${esc(id)}-${esc(item.id)}-note">Fallback link text (optional)</label><input id="xp-${esc(id)}-${esc(item.id)}-note" class="form-control" data-xp-field="note" value="${esc(item.note)}" maxlength="500"><small class="text-muted">Shown if the embedded post cannot load. Blank uses “Xで投稿を見る”.</small></div>
             </div>`).join('')}</div>
             <button type="button" class="btn btn-sm btn-outline-primary" data-xp-action="add">+ Add X post</button>`;
@@ -67,7 +79,17 @@
         });
     }
     window.XPostsEditor={
-        render(id,content,defaults){const old=states.get(id);old?.sortable?.destroy();old?.editor?.destroy();states.set(id,{data:{...clone(defaults),...clone(content)}});return `<div class="xp-editor" data-xp-editor data-block-id="${esc(id)}">${contents(id)}</div>`;},
+        render(id, content, defaults, layoutColumns) {
+            const old = states.get(id);
+            old?.sortable?.destroy();
+            old?.editor?.destroy();
+            const columns = Number(layoutColumns);
+            states.set(id, {
+                data: { ...clone(defaults), ...clone(content) },
+                layoutColumns: [1, 2, 3].includes(columns) ? columns : 2,
+            });
+            return `<div class="xp-editor" data-xp-editor data-block-id="${esc(id)}">${contents(id)}</div>`;
+        },
         bind,collect:root=>clone(pull(root)),
     };
 })();

@@ -6,12 +6,15 @@
 .xp-description ul { list-style:disc; }
 .xp-description ol { list-style:decimal; }
 .xp-description a { color:#06c; text-decoration:underline; }
-.xp-grid { display:grid; grid-template-columns:repeat(var(--xp-columns,2),minmax(0,1fr)); gap:16px; align-items:start; }
+.xp-grid { display:grid; grid-template-columns:repeat(var(--xp-columns,2),minmax(0,1fr)); gap:16px var(--xp-column-gap,16px); align-items:start; }
 .xp-item { min-width:0; width:100%; max-width:550px; justify-self:center; }
 .xp-embed { width:100%; }
 .xp-embed .twitter-tweet { margin:0!important; max-width:100%!important; }
 .xp-embed iframe { max-width:100%!important; }
-.xp-fallback { display:block; padding:20px; border:1px solid #cfd9de; border-radius:16px; background:#f7f9f9; color:#1677b8; text-align:center; text-decoration:underline; overflow-wrap:anywhere; }
+.xp-fallback { padding:20px; border:1px solid #cfd9de; border-radius:16px; background:#f7f9f9; text-align:center; overflow-wrap:anywhere; }
+.xp-fallback a { color:#1677b8; text-decoration:underline; }
+.xp-fallback--with-excerpt { text-align:start; }
+.xp-excerpt { margin:0 0 12px; white-space:pre-wrap; }
 .x-posts [hidden],.xp-editor [hidden] { display:none!important; }
 .xp-editor { padding:15px; border:1px solid #d8dde2; border-radius:6px; background:#f8f9fa; }
 .xp-editor-item { margin:12px 0; padding:12px; border:1px solid #ddd; border-radius:5px; background:#fff; }

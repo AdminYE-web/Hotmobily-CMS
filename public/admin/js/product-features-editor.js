@@ -33,11 +33,17 @@
                     <label class="d-block form-group">Title
                         <input class="form-control form-control-sm" data-feature-field="title" value="${escape(item.title)}" maxlength="255">
                     </label>
+                    <label class="d-block form-group">Card label (optional)
+                        <input class="form-control form-control-sm" data-feature-field="label" value="${escape(item.label)}" maxlength="80">
+                    </label>
                     ${imageField('image_url', 'Feature image', item.image_url)}
                 </div>
                 <div class="col-md-6">
                     <label class="d-block form-group">Image Alt Text
                         <input class="form-control form-control-sm" data-feature-field="alt" value="${escape(item.alt)}" maxlength="500">
+                    </label>
+                    <label class="d-block form-group">Card image link (optional)
+                        <input class="form-control form-control-sm" data-feature-field="link_url" value="${escape(item.link_url)}" maxlength="2048">
                     </label>
                     ${imageField('number_image_url', 'Custom number image (optional)', item.number_image_url)}
                 </div>
@@ -171,6 +177,7 @@
     function collect(root) {
         const editors = active.get(root)?.editors;
         return {
+            appearance: root.querySelector('[data-feature-appearance]').value,
             number_color: root.querySelector('[data-feature-color]').value,
             items: Array.from(root.querySelectorAll('[data-feature-item]'), item => Object.fromEntries(
                 Array.from(item.querySelectorAll('[data-feature-field]'), input => [
@@ -185,6 +192,12 @@
         collect,
         render(blockId, content, defaultColor) {
             return `<div data-product-features-editor data-block-id="${escape(blockId)}" class="border rounded bg-light p-3">
+                <label class="mb-2">Appearance
+                    <select class="form-control form-control-sm" data-feature-appearance>
+                        <option value="split">Numbered features</option>
+                        <option value="cards" ${content.appearance === 'cards' ? 'selected' : ''}>Two-column cards</option>
+                    </select>
+                </label>
                 <label class="mb-2">Number color
                     <input type="color" class="form-control form-control-sm" data-feature-color value="${escape(content.number_color || defaultColor)}">
                 </label>

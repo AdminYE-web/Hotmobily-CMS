@@ -30,6 +30,14 @@ class FaqDetail extends Model
         return $query->orderBy('sort_order')->orderBy('id');
     }
 
+    public function formattedQuestion(): string
+    {
+        $question = preg_replace('~<br\b[^>]*>|</(?:p|div|li)\s*>[ \t]*(?:\r?\n)?~i', "\n", (string) $this->question);
+        $text = html_entity_decode(strip_tags($question), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim(str_replace("\u{00A0}", ' ', $text));
+    }
+
     public function formattedAnswer(): string
     {
         return app(RichTextSanitizer::class)->sanitize($this->answer) ?? '';

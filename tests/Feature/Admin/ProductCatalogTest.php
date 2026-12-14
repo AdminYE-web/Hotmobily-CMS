@@ -152,6 +152,8 @@ class ProductCatalogTest extends TestCase
     {
         $catalog = ProductCatalogContent::normalize($this->catalog());
         $catalog['items'][0]['badge'] = '<script>bad</script>';
+        $remotePhoto = 'https://hotmobily.jp/products/acrylic/img/all-new/blister-pack-acrylic-keychain.webp';
+        $catalog['items'][0]['image_url'] = $remotePhoto;
         $html = view('products.show', [
             'product' => new Product(['name' => 'Catalog product', 'slug' => 'catalog-product']),
             'layout' => $this->layout(), 'contents' => ['catalog1' => $catalog, 'catalog2' => $catalog], 'publishedAt' => null,
@@ -161,6 +163,9 @@ class ProductCatalogTest extends TestCase
         $this->assertSame(2, substr_count($html, 'data-pc-filter="recommended" aria-pressed="true"'));
         $this->assertStringContainsString('href="/products/acrylic"', $html);
         $this->assertStringContainsString('alt="Keychain photo"', $html);
+        $localPhoto = \Illuminate\Support\Facades\URL::signedRoute('admin.products.import.preview-image', ['source' => $remotePhoto]);
+        $this->assertStringContainsString('src="'.e($localPhoto).'"', $html);
+        $this->assertStringNotContainsString('src="'.$remotePhoto.'"', $html);
         $this->assertStringContainsString('<span style="color:#ff0000">168</span>', $html);
         $this->assertStringContainsString('&lt;script&gt;bad&lt;/script&gt;', $html);
         $this->assertStringNotContainsString('<script>bad</script>', $html);

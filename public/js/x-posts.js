@@ -52,9 +52,13 @@
             }
             let resizeTimer;
             function layout() {
-                const width=root.getBoundingClientRect().width;
-                const columns=Math.max(1,Math.min(Number(root.dataset.xpColumns)||2,Math.floor((width+16)/266)));
+                const width=Math.floor(root.getBoundingClientRect().width);
+                const requested=Number(root.dataset.xpColumns)||2;
+                const threeColumns=requested===3 && width>=754;
+                const columns=threeColumns ? 3 : Math.max(1,Math.min(requested,2,Math.floor((width+16)/266)));
+                const gap=threeColumns ? Math.min(16,Math.floor((width-750)/2)) : 16;
                 root.style.setProperty('--xp-columns',columns);
+                root.style.setProperty('--xp-column-gap',gap+'px');
                 clearTimeout(resizeTimer);
                 resizeTimer=setTimeout(()=>items.forEach(render),150);
             }

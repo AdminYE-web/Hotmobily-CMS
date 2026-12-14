@@ -36,6 +36,7 @@ class XPostsContent
         Validator::make($data, [
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:50000'],
+            'x_columns' => ['nullable', 'integer', 'in:1,2,3'],
             'items' => ['present', 'array', 'max:50'],
             'items.*' => ['required', 'array'],
             'items.*.id' => ['required', 'string', 'max:80', 'regex:/^[A-Za-z0-9_-]+$/', 'distinct'],
@@ -43,12 +44,16 @@ class XPostsContent
                 if (!is_string($value) || !self::post($value)) $fail('Enter an HTTPS link to a post on x.com or twitter.com.');
             }],
             'items.*.note' => ['nullable', 'string', 'max:500'],
+            'items.*.excerpt' => ['nullable', 'string', 'max:5000'],
         ])->validate();
         return [
             'title' => trim($data['title'] ?? ''),
             'description' => (new RichTextSanitizer)->sanitize($data['description'] ?? '') ?? '',
+            ...(isset($data['x_columns']) && $data['x_columns'] !== '' ? ['x_columns' => (int) $data['x_columns']] : []),
             'items' => array_values(array_map(static fn (array $item) => array_merge(
-                ['id' => $item['id'], 'note' => trim($item['note'] ?? '')], self::post($item['url'])
+                ['id' => $item['id'], 'note' => trim($item['note'] ?? '')],
+                self::post($item['url']),
+                isset($item['excerpt']) && trim($item['excerpt']) !== '' ? ['excerpt' => trim($item['excerpt'])] : []
             ), $data['items'])),
         ];
     }

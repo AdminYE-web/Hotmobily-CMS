@@ -3571,13 +3571,7 @@
                                             Q{{ $loop->iteration }}.
                                         </span>
 
-                                        {!! nl2br(
-                                            e(
-                                                $faq->question
-                                                ??
-                                                ''
-                                            )
-                                        ) !!}
+                                        {!! nl2br(e($faq->formattedQuestion())) !!}
 
                                     </p>
 

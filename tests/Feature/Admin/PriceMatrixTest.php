@@ -333,6 +333,13 @@ class PriceMatrixTest extends TestCase
 
         $html = view('products.partials.price-matrix', ['content' => $data, 'orderPricing' => $pricing, 'blockId' => 'qa'])->render();
         $this->assertStringContainsString("<td>1,134\n1,031(税抜)</td>", $html);
+
+        $data['variants'][0]['rows'][0]['prices']['size100'] = '978';
+        $data['variants'][0]['rows'][0]['prices_with_tax'] = ['size100' => '1075'];
+        $clean = PriceMatrixContent::normalize($data);
+        $this->assertSame(['size100' => '1075'], $clean['variants'][0]['rows'][0]['prices_with_tax']);
+        $html = view('products.partials.price-matrix', ['content' => $clean, 'orderPricing' => $pricing, 'blockId' => 'qa'])->render();
+        $this->assertStringContainsString("<td>1,075\n978(税抜)</td>", $html);
     }
 
     public function test_legacy_matrix_upgrade_preserves_all_prices_and_ids(): void

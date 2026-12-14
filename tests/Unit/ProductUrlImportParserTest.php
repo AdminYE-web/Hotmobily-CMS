@@ -195,6 +195,92 @@ class ProductUrlImportParserTest extends TestCase
         $this->assertContains('https://hotmobily.jp/one-side.webp', $draft['images']);
     }
 
+    public function test_linked_feature_cards_import_as_one_editable_product_features_grid(): void
+    {
+        $html = <<<'HTML'
+        <main><h1>Aurora</h1><div class="top-contrainer">
+            <div><a href="/products/acrylic/filmcoating"><img src="img/film.webp"><i class="fa-arrow-right"></i></a>
+                <div><p class="prodate">Feature 01</p><span>Print protection</span><p class="new-textz">A <strong>clear</strong> film.</p></div>
+            </div>
+            <div><a href="/products/acrylic/1pcmoq"><img src="img/moq.webp"></a>
+                <div><p class="prodate">Feature 02</p><span>Small orders</span><p class="new-textz">Order one piece.</p></div>
+            </div>
+        </div></main>
+        HTML;
+        $draft = (new ProductUrlImportParser())->parse($html, 'https://hotmobily.jp/products/acrylic/aurora');
+        $this->assertSame(['product_header' => 1, 'product_features' => 1], $draft['summary']);
+
+        $features = \App\Support\ProductFeaturesContent::normalize(end($draft['blocks']));
+        $this->assertSame('cards', $features['appearance']);
+        $this->assertSame(['Feature 01', 'Feature 02'], array_column($features['items'], 'label'));
+        $this->assertSame('Print protection', $features['items'][0]['title']);
+        $this->assertSame('https://hotmobily.jp/products/acrylic/filmcoating', $features['items'][0]['link_url']);
+        $this->assertStringContainsString('<strong>clear</strong>', $features['items'][0]['description']);
+        $this->assertContains('https://hotmobily.jp/products/acrylic/img/film.webp', $draft['images']);
+    }
+
+    public function test_rainbow_feature_headings_and_zoomable_comparison_survive_full_preview_validation(): void
+    {
+        $html = <<<'HTML'
+        <div id="content_wrapper"><h1>Rainbow</h1>
+        <h2>Rainbow features</h2><h2 class="feature1 new-text">Changes with the light</h2>
+        <div class="row-slider">
+            <div class="flex-item item"><div>ノーマルタイプ</div>
+                <swiper-container><swiper-slide><img onclick="openSimpleModal(this)" src="/products/images/rainbow_v2_01s.webp?dd=3840"></swiper-slide></swiper-container>
+                <div class="camera-left">📷クリックすると拡大します</div>
+            </div>
+            <div class="flex-item item"><div>クリスタルタイプ</div>
+                <swiper-container><swiper-slide><img onclick="openSimpleModal(this)" src="/products/images/crystal_rainbow_01s.webp?dd=3840"></swiper-slide></swiper-container>
+                <div class="camera-left">📷クリックすると拡大します</div>
+            </div>
+        </div><p>Same price for both.</p><h2>Product catalog</h2></div>
+        HTML;
+        $draft = (new ProductUrlImportParser())->parse($html, 'https://hotmobily.jp/products/acrylic/rainbow');
+        $this->assertSame(['product_header' => 1, 'heading' => 3, 'image_swatches' => 1, 'rich_text' => 1], $draft['summary']);
+        $layout = app(\App\Http\Controllers\Api\V1\Admin\ProductLayoutController::class)
+            ->validateLayoutSnapshot(\Illuminate\Http\Request::create('/', 'POST', $draft['layout']));
+        $this->assertIsArray($layout);
+        $content = app(\App\Http\Controllers\Api\V1\Admin\ProductPageController::class)
+            ->sanitizePreviewContent($layout, $draft['blocks']);
+        $block = $layout['rows'][3]['columns'][0]['blocks'][0];
+        $this->assertSame(2, $block['settings']['swatch_columns']);
+        $this->assertSame(1, $block['settings']['swatch_mobile_columns']);
+        $this->assertSame(15, $block['settings']['swatch_gap']);
+        $this->assertTrue($block['settings']['swatch_open_modal']);
+        $this->assertTrue($block['settings']['swatch_show_zoom_hint']);
+        $this->assertSame(['ノーマルタイプ', 'クリスタルタイプ'], array_column($content[$block['id']]['swatches'], 'label'));
+        $this->assertSame(array_slice($draft['images'], 1), array_column($content[$block['id']]['swatches'], 'image_url'));
+
+        $headingId = $layout['rows'][1]['columns'][0]['blocks'][0]['id'];
+        $featureId = $layout['rows'][2]['columns'][0]['blocks'][0]['id'];
+        $this->assertSame('section_bar', $content[$headingId]['heading_style']['spacing']);
+        $this->assertStringEndsWith('/feature-wappen-01.webp', $content[$featureId]['icon_url']);
+    }
+
+    public function test_rainbow_import_keeps_the_section_bar_and_feature_number_icons(): void
+    {
+        $html = '<div id="content_wrapper"><h1>Rainbow</h1>'
+            .'<h2>レインボーアクリルキーホルダーの特徴</h2><p>Intro</p>'
+            .'<h2 class="feature1 new-text">動きのある輝きで、どんな場面でも印象的に</h2>'
+            .'<h2 class="feature2 new-text">Feature 2</h2><h2 class="feature3 new-text">Feature 3</h2></div>';
+        $draft = (new ProductUrlImportParser())->parse($html, 'https://hotmobily.jp/products/acrylic/rainbow/');
+        $headings = array_column(array_filter($draft['blocks'], fn ($block) => isset($block['text'])), null, 'text');
+        $section = \App\Support\HeadingContent::normalize($headings['レインボーアクリルキーホルダーの特徴']);
+        $this->assertSame('section_bar', $section['heading_style']['spacing']);
+        $this->assertSame('center', $section['heading_style']['alignment']);
+        $this->assertSame('#f2f2f2', $section['heading_style']['background_color']);
+        $this->assertSame('#f47722', $section['heading_style']['underline_color']);
+
+        foreach (['動きのある輝きで、どんな場面でも印象的に', 'Feature 2', 'Feature 3'] as $index => $title) {
+            $feature = \App\Support\HeadingContent::normalize($headings[$title]);
+            $icon = 'https://hotmobily.jp/products/images/wappen/feature-wappen-0'.($index + 1).'.webp';
+            $this->assertSame($icon, $feature['icon_url']);
+            $this->assertContains($icon, $draft['images']);
+            $this->assertSame('left', $feature['heading_style']['alignment']);
+            $this->assertFalse($feature['heading_style']['show_underline']);
+        }
+    }
+
     public function test_aurora_main_section_headings_keep_the_gray_bar(): void
     {
         $html = '<div id="content_wrapper"><h1>Aurora</h1><div><h2>Intro heading</h2></div>'
@@ -316,6 +402,76 @@ class ProductUrlImportParserTest extends TestCase
         $this->assertSame('Details.', $item['description']);
         $this->assertSame('+10円 （税抜）', $item['price']);
         $this->assertSame('+11円 （税込）', $item['secondary_price']);
+    }
+
+    public function test_product_reviews_use_the_local_feed_for_the_detected_product_type(): void
+    {
+        $html = <<<'HTML'
+        <main><h1>Aurora</h1><h2>Customer reviews</h2>
+            <div class="d-flex">
+                <div><a href="/blog-content/acrylic"><img src="/images/acrylic.webp"></a></div>
+                <div><a href="/blog-content/acrylic">Acrylic article</a></div>
+            </div>
+            <div>
+                <div class="reviews_area"><div class="user_icon"><img src="/reviews/img/user_icon.png"></div>
+                    <div class="reviews_box rev-answer"><p class="star">製品：<span class="product_type">アクリルキーホルダー</span></p></div>
+                </div>
+                <div class="reviews_area rev-last-item">
+                    <div class="reviews_box rev-answer"><p class="comment">Source review comment</p>
+                        <p class="star">製品：<span class="product_type">アクリルキーホルダー</span></p>
+                    </div>
+                </div>
+            </div>
+            <div><a href="https://hotmobily.jp/reviews/">Review index</a></div>
+            <p>Next section</p>
+            <div class="flex-container">
+                <div class="flex-item"><blockquote class="twitter-tweet"><p>First post<br>Second line</p><a href="https://twitter.com/example/status/123">Date</a></blockquote><script></script></div>
+                <div class="flex-item"><blockquote class="twitter-tweet"><p>Second post</p><a href="https://x.com/example/status/456">Date</a></blockquote></div>
+            </div>
+        </main>
+        HTML;
+        $draft = (new ProductUrlImportParser())->parse($html, 'https://hotmobily.jp/products/acrylic/aurora');
+        $this->assertSame(['product_header' => 1, 'heading' => 1, 'related_blogs' => 1, 'review' => 1, 'rich_text' => 1, 'x_posts' => 1], $draft['summary']);
+        $review = $draft['layout']['rows'][3]['columns'][0]['blocks'][0];
+        $this->assertSame(['review_product_type' => 'アクリルキーホルダー'], $draft['blocks'][$review['id']]);
+        $rows = $draft['layout']['rows'];
+        $posts = end($rows)['columns'][0]['blocks'][0];
+        $this->assertSame(2, $posts['settings']['x_columns']);
+        $this->assertSame(['https://x.com/example/status/123', 'https://x.com/example/status/456'],
+            array_column($draft['blocks'][$posts['id']]['items'], 'url'));
+        $xPosts = \App\Support\XPostsContent::normalize($draft['blocks'][$posts['id']]);
+        $this->assertSame(["First post\nSecond line", 'Second post'], array_column($xPosts['items'], 'excerpt'));
+        $this->assertNotContains('https://hotmobily.jp/reviews/img/user_icon.png', $draft['images']);
+        $this->assertStringNotContainsString('Source review comment', json_encode($draft['blocks']));
+    }
+
+    public function test_standalone_attachment_section_imports_as_one_expandable_gallery(): void
+    {
+        $html = <<<'HTML'
+        <div id="content_wrapper"><h1>Aurora</h1><h2>Attachments</h2><p>Click a photo for details.</p>
+            <div class="exc_pro"><div class="swiper-container"><div class="row">
+                <div class="mt-10-part">
+                    <a href="/products/images/full.jpg" data-lightbox="img-part-set-0"><img data-src="/products/images/card.jpg"></a>
+                    <div>+0円 （税抜）</div><div>+0円 （税込）</div>
+                    <a href="/products/images/full.jpg" data-lightbox="img-part-set-0-1">Zoom</a>
+                </div>
+            </div></div><div class="read-more1"><a href="#"><img src="/products/images/more.webp"></a></div></div>
+        </div>
+        HTML;
+        $draft = (new ProductUrlImportParser())->parse($html, 'https://hotmobily.jp/products/acrylic/aurora');
+        $this->assertSame(['product_header' => 1, 'heading' => 1, 'rich_text' => 1, 'attachment_gallery' => 1], $draft['summary']);
+
+        $gallery = \App\Support\AttachmentGalleryContent::normalize(end($draft['blocks']));
+        $this->assertSame('', $gallery['title']);
+        $this->assertSame('height', $gallery['display_mode']);
+        $this->assertSame(390, $gallery['collapsed_height']);
+        $this->assertSame(3, $gallery['columns']);
+        $this->assertTrue($gallery['show_all_button']);
+        $this->assertSame('Zoom', $gallery['zoom_label']);
+        $this->assertSame('+0円 （税抜）', $gallery['items'][0]['price']);
+        $this->assertSame('+0円 （税込）', $gallery['items'][0]['secondary_price']);
+        $this->assertSame('https://hotmobily.jp/products/images/full.jpg', $gallery['items'][0]['zoom_url']);
+        $this->assertNotContains('https://hotmobily.jp/products/images/more.webp', $draft['images']);
     }
 
     public function test_legacy_shipping_table_inside_accordion_imports_as_a_live_summary(): void

@@ -11,7 +11,7 @@ class ProductFeaturesContent
     public static function normalize(array $input): array
     {
         $input = array_replace(['number_color' => self::DEFAULT_NUMBER_COLOR, 'items' => []], $input);
-        $imageUrl = static function (string $attribute, string $value, \Closure $fail): void {
+        $safeUrl = static function (string $attribute, string $value, \Closure $fail): void {
             if (preg_match('/[\x00-\x20\\\\]/', $value) !== 1
                 && ((str_starts_with($value, '/') && ! str_starts_with($value, '//'))
                     || (filter_var($value, FILTER_VALIDATE_URL)
@@ -19,17 +19,20 @@ class ProductFeaturesContent
                 return;
             }
 
-            $fail('Use a local path or an HTTP/HTTPS image URL.');
+            $fail('Use a local path or an HTTP/HTTPS URL.');
         };
 
         $data = Validator::make($input, [
+            'appearance' => ['sometimes', 'in:split,cards'],
             'number_color' => ['required', 'regex:/^#[0-9a-f]{6}$/iD'],
             'items' => ['present', 'array'],
             'items.*' => ['array'],
             'items.*.title' => ['nullable', 'string', 'max:255'],
             'items.*.alt' => ['nullable', 'string', 'max:500'],
-            'items.*.image_url' => ['bail', 'nullable', 'string', 'max:2048', $imageUrl],
-            'items.*.number_image_url' => ['bail', 'nullable', 'string', 'max:2048', $imageUrl],
+            'items.*.image_url' => ['bail', 'nullable', 'string', 'max:2048', $safeUrl],
+            'items.*.number_image_url' => ['bail', 'nullable', 'string', 'max:2048', $safeUrl],
+            'items.*.label' => ['nullable', 'string', 'max:80'],
+            'items.*.link_url' => ['bail', 'nullable', 'string', 'max:2048', $safeUrl],
             'items.*.description' => ['nullable', 'string', 'max:50000'],
         ])->validate();
 
@@ -43,16 +46,26 @@ class ProductFeaturesContent
             $description = $sanitizer->sanitize($item['description'] ?? '') ?? '';
 
             if ($title !== '' || $image !== '' || $description !== '') {
-                $items[] = [
+                $feature = [
                     'title' => $title,
                     'alt' => $alt,
                     'image_url' => $image,
                     'number_image_url' => $numberImage,
                     'description' => $description,
                 ];
+                foreach (['label', 'link_url'] as $field) {
+                    if (($value = trim($item[$field] ?? '')) !== '') {
+                        $feature[$field] = $value;
+                    }
+                }
+                $items[] = $feature;
             }
         }
 
-        return ['number_color' => strtolower($data['number_color']), 'items' => $items];
+        return [
+            'number_color' => strtolower($data['number_color']),
+            'items' => $items,
+            ...(($data['appearance'] ?? '') === 'cards' ? ['appearance' => 'cards'] : []),
+        ];
     }
 }

@@ -276,7 +276,7 @@
                             </span>
 
                             <div class="faq-product-detail-text">
-                                {!! nl2br(e($faq->question)) !!}
+                                {!! nl2br(e($faq->formattedQuestion())) !!}
                             </div>
 
                         </div>

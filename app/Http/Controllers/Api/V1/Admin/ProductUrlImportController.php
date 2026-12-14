@@ -98,7 +98,7 @@ class ProductUrlImportController extends Controller
         $previewImages = [];
         $expiresAt = now()->addMinutes(30);
         foreach ($draft['images'] ?? [] as $image) {
-            if ($this->isImportImageUrl($image)) {
+            if (ProductImportContext::isSourceImage($image)) {
                 $previewImages[$image] = URL::temporarySignedRoute('admin.products.import.preview-image', $expiresAt, ['source' => $image]);
             }
         }
@@ -120,7 +120,7 @@ class ProductUrlImportController extends Controller
     public function showPreviewImage(Request $request): \Illuminate\Http\Response
     {
         $source = $request->query('source');
-        abort_unless($this->isImportImageUrl($source), 404);
+        abort_unless(ProductImportContext::isSourceImage($source), 404);
 
         try {
             $image = Http::connectTimeout(4)->timeout(8)->withoutRedirecting()
@@ -139,19 +139,6 @@ class ProductUrlImportController extends Controller
             ->header('Content-Type', image_type_to_mime_type($type))
             ->header('X-Content-Type-Options', 'nosniff')
             ->header('Cache-Control', 'private, max-age=300');
-    }
-
-    private function isImportImageUrl(mixed $source): bool
-    {
-        if (! is_string($source) || strlen($source) > 2000 || preg_match('/[\x00-\x20\x7f\\\\]/', $source)) {
-            return false;
-        }
-
-        $url = parse_url($source);
-
-        return ($url['scheme'] ?? null) === 'https'
-            && ($url['host'] ?? null) === 'hotmobily.jp'
-            && ! isset($url['user']) && ! isset($url['pass']) && ! isset($url['port']);
     }
 
     public function store(Request $request, string $token, ProductPageController $pages, ProductLayoutController $layouts): JsonResponse
@@ -247,7 +234,7 @@ class ProductUrlImportController extends Controller
     {
         $disk = Storage::disk('public');
         $local = [];
-        $pending = array_values(array_filter($urls, static fn (string $url): bool => str_starts_with($url, 'https://hotmobily.jp/')));
+        $pending = array_values(array_filter($urls, ProductImportContext::isSourceImage(...)));
         $end = microtime(true) + 14;
         $transfer = $this->transferLimit(8000000);
         foreach (array_chunk($pending, 8) as $batch) {
