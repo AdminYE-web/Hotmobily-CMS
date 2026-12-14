@@ -225,6 +225,7 @@ class CartController extends ProductController
                         'legacy_customer_id' => $legacyCustomerId, 'legacy_product_detail_id' => $legacyProductId,
                         'quantity' => $item->quantity, 'total_amount' => $item->quote['total'],
                         'subtotal_amount' => $item->quote['subtotal'], 'shipping_amount' => $item->quote['shipping'],
+                        'discount_amount' => $item->quote['discount'],
                         'payment_method' => $payment ?: null, 'status' => 'pending',
                         'order_values' => $orderValues, 'customer_files' => $item->files,
                         'summary_rows' => $item->summary, 'price_rows' => $item->priceRows,
@@ -240,7 +241,7 @@ class CartController extends ProductController
 
                     $this->persistLegacyOrder(
                         $number, $legacyCustomerId, $legacyProductId, $product, $item->quantity,
-                        $item->quote['total'], $item->quote['subtotal'], 0, $item->quote['shipping'],
+                        $item->quote['total'], $item->quote['subtotal'], $item->quote['discount'], $item->quote['shipping'],
                         $item->quote['product'], $payment, implode(',', array_column($item->files, 'path')),
                         $item->previous_order_number, $item->quote['tax']
                     );

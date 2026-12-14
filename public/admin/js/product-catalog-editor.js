@@ -5,7 +5,9 @@
     const uid = () => 'catalog_' + [...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
     let uploadImage, productsRequest;
     let products = [];
-    const metaFields = {title:'Section title (optional)', empty_label:'Empty category message'};
+    const metaFields = {title:'Section title (optional)', empty_label:'Empty category message',
+        banner_image_url:'Banner image URL (optional)', banner_url:'Banner link URL (optional)', banner_alt:'Banner alt text'};
+    const metaLimits = {title:255, empty_label:500, banner_image_url:2048, banner_url:2048, banner_alt:500};
     const itemFields = {title:'Product title', alt:'Image Alt Text', image_url:'Card image URL', url:'Product link URL', badge:'Badge (optional, e.g. 新商品！)'};
     function pull(root) {
         const data = states.get(root.dataset.blockId).data;
@@ -80,7 +82,7 @@
         const data=states.get(id).data;
         const select=(key,label,values)=>`<div class="col-md-4 form-group"><label>${label}</label><select class="form-control" data-pc-meta="${key}">${values.map(v=>`<option value="${v}" ${Number(data[key])===v?'selected':''}>${v}</option>`).join('')}</select></div>`;
         return `<div class="pc-editor-error" role="alert" hidden></div>
-            <div class="row">${Object.entries(metaFields).map(([key,label])=>`<div class="col-md-6 form-group"><label for="pc-${esc(id)}-${key}">${label}</label><input id="pc-${esc(id)}-${key}" class="form-control" data-pc-meta="${key}" value="${esc(data[key])}" maxlength="${key==='empty_label'?500:key==='title'?255:100}"></div>`).join('')}</div>
+            <div class="row">${Object.entries(metaFields).map(([key,label])=>`<div class="col-md-6 form-group"><label for="pc-${esc(id)}-${key}">${label}</label><input id="pc-${esc(id)}-${key}" class="form-control" data-pc-meta="${key}" value="${esc(data[key])}" maxlength="${metaLimits[key]}"></div>`).join('')}</div>
             <div class="form-group pc-editor-description"><label for="pc-${esc(id)}-description">Description</label><textarea id="pc-${esc(id)}-description" class="form-control" data-pc-meta="description" rows="5" maxlength="50000">${esc(data.description)}</textarea></div>
             <div class="row">${select('columns','Columns (desktop)',[2,3,4])}${select('mobile_columns','Columns (mobile)',[1,2])}
                 <div class="col-md-4 form-group"><label>Default category</label><select class="form-control" data-pc-meta="default_category">${defaultOptions(data)}</select></div>

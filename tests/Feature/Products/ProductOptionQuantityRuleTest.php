@@ -259,6 +259,86 @@ class ProductOptionQuantityRuleTest extends TestCase
         $this->assertDatabaseHas('product_option_groups', ['option_group_id' => $groupId, 'quantity_min' => null, 'quantity_max' => null]);
     }
 
+    public function test_discount_schedule_uses_japan_time_and_keeps_unscheduled_discounts_active(): void
+    {
+        $product = new \App\Models\Product([
+            'discount_percent' => '10.25',
+            'discount_starts_at' => '2026-12-14T09:00',
+            'discount_ends_at' => '2026-12-14T10:30',
+        ]);
+        $controller = new class extends ProductController
+        {
+            public function pricing(\App\Models\Product $product): array
+            {
+                return $this->storefrontOrderPricing($product);
+            }
+        };
+
+        $this->assertSame('2026-12-14T09:00', $product->toArray()['discount_starts_at']);
+        foreach ([
+            '2026-12-13 23:59:59 UTC' => 0,
+            '2026-12-14 00:00:00 UTC' => 1025,
+            '2026-12-14 01:29:59 UTC' => 1025,
+            '2026-12-14 01:30:00 UTC' => 0,
+        ] as $time => $expected) {
+            $this->travelTo(\Illuminate\Support\Carbon::parse($time), function () use ($controller, $product, $expected) {
+                $pricing = $controller->pricing($product);
+                $this->assertSame($expected, $pricing['discount_basis_points']);
+                $this->assertSame(1025, $pricing['discount_schedule']['basis_points']);
+                $this->assertSame($product->discount_starts_at->getTimestamp(), $pricing['discount_schedule']['starts_at']);
+            });
+        }
+
+        $this->assertSame(1025, (new \App\Models\Product(['discount_percent' => '10.25']))->activeDiscountBasisPoints());
+    }
+
+    public function test_product_discount_uses_the_subtotal_in_direct_orders_and_cart(): void
+    {
+        (require database_path('migrations/2026_12_14_000001_add_discount_percent_to_products_table.php'))->up();
+        Schema::table('products', function (Blueprint $table): void {
+            $table->string('order_flow')->default('cart');
+            $table->string('price_display_type')->default('without_tax');
+        });
+        DB::table('products')->where('id', $this->productId)->update(['discount_percent' => 10]);
+
+        $pricing = [
+            'price_display_type' => 'without_tax', 'shipping_fee' => 800, 'shipping_free_minimum' => null,
+            'discount_basis_points' => 1000,
+            'product_rules' => [['conditions' => [], 'unit_surcharge' => 0, 'tiers' => [
+                ['quantity' => 1, 'max_quantity' => null, 'unit_price' => 1530],
+            ]]],
+            'option_rules' => [[
+                'target_option_id' => $this->optionId, 'conditions' => [], 'is_global' => false,
+                'price_type' => 'per_piece', 'tiers' => [['quantity' => 1, 'additional_price' => 120]],
+            ]],
+        ];
+        foreach ([ProductController::class, CartController::class] as $class) {
+            $controller = $this->partialMock($class)->shouldAllowMockingProtectedMethods();
+            $controller->shouldReceive('storefrontOrderPricing')->andReturn($pricing);
+            $controller->shouldReceive('storefrontOptionDependencies')->andReturn([]);
+        }
+
+        $product = ['productPath' => $this->productSlug];
+        $itemId = (string) Str::uuid();
+        $options = ['quantity' => 100, 'selected_option_ids' => [$this->optionId]];
+        $this->post(route('cart.add', $product), ['item_id' => $itemId] + $options)
+            ->assertRedirect(route('cart.index'));
+        $this->get(route('cart.index'))->assertViewHas('items', fn ($items) =>
+            $items[$itemId]->quote === [
+                'product' => 153000, 'subtotal' => 165000, 'discount' => 16500,
+                'shipping' => 800, 'tax' => 14930, 'total' => 164230,
+            ]);
+
+        DB::table('products')->where('id', $this->productId)->update(['order_flow' => 'direct']);
+        $this->post(route('products.customer.store', $product), $options + [
+            'total_amount' => 1, 'discount_amount' => 1,
+            'price_rows' => [['kind' => 'discount', 'label' => 'Discount', 'amount' => 1]],
+        ])->assertRedirect(route('products.customer', $product))
+            ->assertSessionHas('configured_order_'.$this->productId.'.discount_amount', 16500)
+            ->assertSessionHas('configured_order_'.$this->productId.'.price_rows.0.amount', 16500)
+            ->assertSessionHas('configured_order_'.$this->productId.'.total_amount', 164230);
+    }
+
     public function test_option_quantity_prices_cart_and_direct_orders_by_total_attachment_count(): void
     {
         (require database_path('migrations/2026_12_10_000001_add_option_quantity_to_product_option_groups_table.php'))->up();
@@ -288,6 +368,7 @@ class ProductOptionQuantityRuleTest extends TestCase
         ];
         $pricing = [
             'price_display_type' => 'with_tax', 'shipping_fee' => 0, 'shipping_free_minimum' => 0,
+            'discount_basis_points' => 0,
             'product_rules' => [['conditions' => [], 'unit_surcharge_with_tax' => 0, 'tiers' => [
                 ['quantity' => 1, 'max_quantity' => null, 'unit_price_with_tax' => 100],
             ]]],

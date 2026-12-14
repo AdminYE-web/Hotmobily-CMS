@@ -27,6 +27,7 @@ class OptionGroupDescriptionTest extends TestCase
         (require database_path('migrations/2026_11_10_000100_add_description_to_option_groups_table.php'))->up();
         (require database_path('migrations/2026_11_23_000000_add_color_card_columns_to_option_groups_table.php'))->up();
         (require database_path('migrations/2026_12_10_000000_add_image_grid_show_name_to_option_groups_table.php'))->up();
+        (require database_path('migrations/2026_12_14_000004_add_image_grid_layout_to_option_groups_table.php'))->up();
         $this->actingAs(new Admin(['email' => 'qa@example.test']), 'admin');
     }
 
@@ -75,6 +76,7 @@ class OptionGroupDescriptionTest extends TestCase
         $this->post(route('admin.option-groups.store'), $data)->assertRedirect(route('admin.option-groups.index'));
         $group = OptionGroup::sole();
         $this->assertFalse($group->image_grid_show_name);
+        $this->assertSame('compact', $group->image_grid_layout);
 
         $updateUrl = route('admin.option-groups.update', $group);
         $this->put($updateUrl, $data + ['image_grid_show_name' => '1'])->assertRedirect(route('admin.option-groups.index'));
@@ -86,6 +88,7 @@ class OptionGroupDescriptionTest extends TestCase
             'orderSteps' => [['name' => 'Options', 'groups' => [[
                 'id' => $group->id, 'name' => $group->group_name, 'display_type' => $group->display_type,
                 'image_grid_show_name' => $group->image_grid_show_name, 'is_required' => false, 'help_text' => null,
+                'image_grid_layout' => $group->image_grid_layout,
                 'options' => [['id' => 1, 'name' => 'Oリング', 'images' => ['ring.webp'], 'is_default' => true, 'detail' => null]],
             ]]]],
         ])->render();
@@ -95,6 +98,16 @@ class OptionGroupDescriptionTest extends TestCase
         $this->put($updateUrl, $data + ['image_grid_show_name' => '0'])->assertRedirect(route('admin.option-groups.index'));
         $this->assertFalse($group->refresh()->image_grid_show_name);
         $this->assertStringNotContainsString('class="configured-image-grid-name"', $render());
+
+        $this->put($updateUrl, $data + ['image_grid_layout' => 'large'])->assertRedirect(route('admin.option-groups.index'));
+        $this->assertSame('large', $group->refresh()->image_grid_layout);
+        $this->get(route('admin.option-groups.edit', $group))->assertOk()->assertSee('Large cards (2 per row)');
+        $html = $render();
+        $this->assertStringContainsString('class="configured-image-grid configured-image-grid--large"', $html);
+        $this->assertMatchesRegularExpression('/<input[^>]+checked[^>]*>\s*<span class="configured-large-image-card">\s*<span class="configured-image-grid-name">Oリング<\/span>\s*<img[^>]+ring\.webp[^>]*>\s*<\/span>\s*<span class="configured-option-price"[^>]*>\+0円<\/span>/u', $html);
+
+        $this->put($updateUrl, $data + ['image_grid_layout' => 'invalid'])->assertSessionHasErrors('image_grid_layout');
+        $this->assertSame('large', $group->refresh()->image_grid_layout);
     }
 
     public function test_invalid_form_retains_description_for_correction(): void

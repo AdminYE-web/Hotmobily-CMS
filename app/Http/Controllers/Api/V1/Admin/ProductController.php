@@ -9,6 +9,7 @@ use App\Services\ProductDuplicator;
 use App\Support\ProductStructuredData;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ProductController extends Controller
 {
@@ -137,6 +138,9 @@ class ProductController extends Controller
 
             'shipping_fee' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000000'],
             'unit_surcharge' => ['sometimes', 'required', 'integer', 'between:0,100000000'],
+            'discount_percent' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'between:0,100'],
+            'discount_starts_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'discount_ends_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'shipping_free_minimum' => ['nullable', 'integer', 'min:0', 'max:100000000'],
 
             'order_flow' => ['sometimes', 'required', 'in:direct,cart'],
@@ -164,6 +168,7 @@ class ProductController extends Controller
             );
 
 
+        $this->validateDiscountSchedule($data);
         $product = Product::create(
             $data
         );
@@ -296,6 +301,9 @@ class ProductController extends Controller
 
             'shipping_fee' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000000'],
             'unit_surcharge' => ['sometimes', 'required', 'integer', 'between:0,100000000'],
+            'discount_percent' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'between:0,100'],
+            'discount_starts_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'discount_ends_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'shipping_free_minimum' => ['nullable', 'integer', 'min:0', 'max:100000000'],
 
             'order_flow' => ['sometimes', 'required', 'in:direct,cart'],
@@ -323,6 +331,7 @@ class ProductController extends Controller
             );
 
 
+        $this->validateDiscountSchedule($data, $product);
         $product->update(
             $data
         );
@@ -354,6 +363,19 @@ class ProductController extends Controller
         ]);
     }
 
+
+    private function validateDiscountSchedule(array $data, ?Product $product = null): void
+    {
+        $schedule = array_replace([
+            'discount_starts_at' => $product?->discount_starts_at?->format('Y-m-d\TH:i'),
+            'discount_ends_at' => $product?->discount_ends_at?->format('Y-m-d\TH:i'),
+        ], $data);
+
+        if (filled($schedule['discount_starts_at']) && filled($schedule['discount_ends_at'])
+            && $schedule['discount_ends_at'] <= $schedule['discount_starts_at']) {
+            throw ValidationException::withMessages(['discount_ends_at' => 'The discount end time must be after its start time.']);
+        }
+    }
 
     /*
     |--------------------------------------------------------------------------

@@ -58,6 +58,7 @@
 <link rel="stylesheet" href="{{ asset('css/product-features.css') }}?v={{ filemtime(public_path('css/product-features.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/product-catalog.css') }}">
     <link rel="stylesheet" href="{{ asset('css/custom-faq.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/faq-accordion.css') }}?v={{ filemtime(public_path('css/faq-accordion.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/x-posts.css') }}?v={{ filemtime(public_path('css/x-posts.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/product-details-price.css') }}?v={{ filemtime(public_path('css/product-details-price.css')) }}">
 
@@ -249,6 +250,14 @@
             display: block;
         }
 
+        .store-product-meta .store-product-email-share {
+            color: inherit;
+        }
+
+        .store-product-meta .store-product-email-share:hover,
+        .store-product-meta .store-product-email-share:focus-visible {
+            text-decoration: underline;
+        }
 
         .store-product-meta img {
             width: 20px;
@@ -467,6 +476,22 @@
             color: #eb8018;
 
             font-size: 19px;
+        }
+
+        .product-cms-page .store-heading--section-bar {
+            letter-spacing: -0.78px;
+        }
+
+        @media (min-width: 769px) {
+            .product-cms-page .store-heading--section-bar {
+                letter-spacing: -0.816px;
+            }
+
+            .product-cms-page .product-layout-column:only-child:has(
+                > .product-layout-column-inner > .store-product-block-heading:only-child .store-heading--section-bar
+            ) {
+                padding-inline: 0;
+            }
         }
 
 
@@ -1282,12 +1307,10 @@
         .store-product-faq {
             width: 100%;
 
-            margin-top: 15px;
-
             color: #281600;
 
             font-size: 16px;
-            line-height: 1.65;
+            line-height: 1.5;
         }
 
 
@@ -1307,28 +1330,8 @@
 
 
         .store-product-faq-answer-label {
-            flex: 0 0 34px;
 
             color: #0000ff;
-        }
-
-
-        .store-product-faq-answer-row {
-            display: flex;
-
-            align-items: flex-start;
-        }
-
-
-        .store-product-faq-answer-text {
-            flex: 1 1 auto;
-
-            min-width: 0;
-        }
-
-
-        .store-product-faq-answer-text p {
-            margin: 0;
         }
 
 
@@ -1369,9 +1372,9 @@
 
 
         .store-product-faq-link a {
-            color: #111 !important;
+            color: #1a0dab !important;
 
-            text-decoration: underline !important;
+            text-decoration: none !important;
         }
 
 
@@ -1678,21 +1681,18 @@
         ============================================================ */
         .store-related-blog-item {
             display: flex;
+            align-items: center;
+            gap: 8px;
+        }
 
-            justify-content: space-between;
-
-            width: 100%;
+        .store-related-blog-item + .store-related-blog-item {
+            margin-top: 24px;
         }
 
 
         .store-related-blog-image {
-            display: block;
-
-            flex: 0 0 50%;
-
-            width: 50%;
-
-            max-width: 50%;
+            flex: 0 0 30%;
+            min-width: 0;
         }
 
 
@@ -1705,27 +1705,13 @@
 
 
         .store-related-blog-body {
-            flex: 0 0 50%;
-
-            width: 50%;
-
-            max-width: 50%;
-
-            margin-left: 10px;
-
+            flex: 1;
             min-width: 0;
-        }
-
-
-        .store-related-blog-spacer {
-            height: 15px;
         }
 
 
         .store-related-blog-body a {
             color: #000 !important;
-
-            text-decoration: underline !important;
         }
 
 

@@ -23,6 +23,7 @@ class ProductOption extends Model
     {
         return [
             'option_images' => 'array',
+            'new_product_defaults' => 'array',
             'is_disabled' => 'boolean',
             'is_active' => 'boolean',
         ];

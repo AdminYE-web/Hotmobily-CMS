@@ -112,6 +112,7 @@ class OptionGroupController extends Controller
             'display_type' => ['required', Rule::in(['button', 'button_group', 'image_card', 'image_grid', 'color_card_grid', 'paper_preview', 'previous_order', 'radio_list', 'switch', 'quantity_input', 'option_quantity'])],
             'color_card_columns' => ['nullable', 'integer', 'between:1,8'],
             'image_grid_show_name' => ['exclude_unless:display_type,image_grid', 'sometimes', 'boolean'],
+            'image_grid_layout' => ['exclude_unless:display_type,image_grid', 'sometimes', Rule::in(['compact', 'large'])],
             'description' => ['nullable', 'string', 'max:50000'],
         ]);
 

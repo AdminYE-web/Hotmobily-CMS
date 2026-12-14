@@ -16,31 +16,54 @@ use GuzzleHttp\Psr7\UriResolver;
 
 class ProductUrlImportParser
 {
+    public const OMAMORI_PATH = '/products/acrylic/omamori-keyholder';
+
+    public const OMAMORI_PRICE_OPTIONS = ['delivery' => [10, 6], 'screen' => [1, 2, 3]];
+
+    public const DIORAMA_PATH = '/products/acrylic/dioramastand';
+
+    public const DIORAMA_PRICE_SIZES = ['size100', 'size150', 'size200'];
+
+    private const DIORAMA_SHIPPING_DAYS = 10;
+
+    private const DIORAMA_SECTION_LINKS = [2 => 'acc-shipping', 3 => 'acc-price', 6 => 'diorama', 7 => 'protect'];
+
     private DOMXPath $xpath;
     private UriInterface $source;
     private array $images = [];
     private array $notes = [];
+    private array $featureHeadingIcons = [];
+    private array $omamoriPrices = [];
+    private array $dioramaPrices = [];
     private ?array $buttonPreset = null;
     private ?array $headingPreset = null;
 
     public static function source(string $url): ?string
     {
-        if (! preg_match('~^https://(?:www\.)?hotmobily\.jp/products/([a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*/?)$~iD', trim($url), $match)) {
+        if (! preg_match('~^https://(?:www\.)?hotmobily\.jp/products/([a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*(?:\.php|/)?)$~iD', trim($url), $match)) {
             return null;
         }
 
         return 'https://hotmobily.jp/products/'.$match[1];
     }
 
-    public function parse(string $html, string $source, ?array $buttonPreset = null, ?array $headingPreset = null): array
+    public static function productPath(string $source): string
+    {
+        return preg_replace('/\.php$/iD', '', rtrim(parse_url($source, PHP_URL_PATH) ?? '', '/'));
+    }
+
+    public function parse(string $html, string $source, ?array $buttonPreset = null, ?array $headingPreset = null, array $omamoriPrices = [], array $dioramaPrices = []): array
     {
         $this->source = new Uri($source);
         $this->buttonPreset = $buttonPreset;
         $this->headingPreset = $headingPreset;
+        $this->omamoriPrices = $omamoriPrices;
+        $this->dioramaPrices = $dioramaPrices;
         $this->images = $this->notes = [];
         $document = new DOMDocument;
         $document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
         $this->xpath = new DOMXPath($document);
+        $this->featureHeadingIcons = $this->featureHeadingIcons();
         $main = $this->xpath->query('//*[@id="content_wrapper"] | //main')->item(0);
         $heading = $main ? $this->xpath->query('.//h1', $main)->item(0) : null;
         if (! $main || ! $heading || ! $this->plain($heading)) {
@@ -52,7 +75,10 @@ class ProductUrlImportParser
         if (! $parsed) {
             throw ValidationException::withMessages(['url' => 'Could not find any importable product content on this page.']);
         }
-        $metadata = $this->xpath->query('following-sibling::*[1][contains(concat(" ",normalize-space(@class)," ")," social-sns ")]', $heading)->item(0);
+        $metadata = $this->xpath->query('following-sibling::*[1]['
+            .'contains(concat(" ",normalize-space(@class)," ")," social-sns ")'
+            .' or (contains(concat(" ",normalize-space(@class)," ")," social-time ")'
+            .' and ./*[contains(concat(" ",normalize-space(@class)," ")," social-content ")])]', $heading)->item(0);
         $header = ['title' => $name];
         if (rtrim($this->source->getPath(), '/') === '/products/acrylic/aurora') {
             $header += [
@@ -62,8 +88,8 @@ class ProductUrlImportParser
             ];
         }
         if ($metadata) {
-            $header['show_share'] = $this->xpath->query('./a', $metadata)->length > 0;
-            if (preg_match('/更新日\s*[：:]\s*(\d{4}年\d{1,2}月\d{1,2}日)/u', $this->plain($metadata), $date)) {
+            $header['show_share'] = $this->xpath->query('.//a[@href]', $metadata)->length > 0;
+            if (preg_match('/更新日\s*[：:]?\s*(\d{4}年\d{1,2}月\d{1,2}日)/u', $this->plain($metadata), $date)) {
                 $header['updated_date'] = $date[1];
             }
         }
@@ -95,7 +121,7 @@ class ProductUrlImportParser
         $normalDays = [];
         foreach ($blocks as $content) {
             foreach ($content['schedules'] ?? [] as $schedule) {
-                if ($schedule['label'] === '通常納期') {
+                if ($schedule['label'] === '通常納期' || ($this->isDiorama() && $schedule['label'] === '出荷予定')) {
                     $normalDays[] = $schedule['days'];
                 }
             }
@@ -115,7 +141,7 @@ class ProductUrlImportParser
 
         return [
             'name' => $name,
-            'slug' => Str::lower(Str::afterLast(rtrim($this->source->getPath(), '/'), '/')),
+            'slug' => Str::lower(Str::afterLast(self::productPath($source), '/')),
             'meta_title' => mb_substr($this->plain($this->xpath->query('//title')->item(0) ?? $heading), 0, 255),
             'meta_description' => mb_substr($meta('description'), 0, 1000),
             'meta_keywords' => mb_substr($meta('keywords'), 0, 1000),
@@ -125,6 +151,24 @@ class ProductUrlImportParser
             'notes' => array_values($this->notes),
             'images' => array_keys($this->images),
         ];
+    }
+
+    private function featureHeadingIcons(): array
+    {
+        $icons = [];
+        foreach ($this->xpath->query('//style') as $style) {
+            preg_match_all(
+                '~#content_wrapper\s*>\s*h2\.(feature[1-9])\s*\{[^{}]*?url\(\s*["\']?(/products/images/wappen/feature-wappen-0[1-9]\.webp)["\']?\s*\)~i',
+                $style->textContent,
+                $rules,
+                PREG_SET_ORDER
+            );
+            foreach ($rules as [, $class, $path]) {
+                $icons[$class] = $this->absolute($path);
+            }
+        }
+
+        return $icons;
     }
 
     private function layoutBlock(array $entry, array &$blocks, array &$summary): array
@@ -180,7 +224,8 @@ class ProductUrlImportParser
                 continue;
             }
             if (in_array($tag, ['script', 'style', 'noscript', 'template', 'nav', 'header', 'footer', 'aside', 'h1', 'input', 'svg', 'button', 'select'], true)
-                || $hasClass('social-sns') || $node->hasAttribute('hidden')
+                || $hasClass('social-sns') || ($hasClass('social-time') && $this->xpath->query('./*[contains(concat(" ",normalize-space(@class)," ")," social-content ")]', $node)->length)
+                || $node->hasAttribute('hidden')
                 || preg_match('/display\s*:\s*none/i', $node->getAttribute('style'))) {
                 continue;
             }
@@ -210,6 +255,16 @@ class ProductUrlImportParser
             if ($hasClass('acrylic-filter-wrapper') && ($catalog = $this->filteredProductCatalog($node)) !== null) {
                 [$content, $consumedThrough] = $catalog;
                 $result[] = $this->block('product_catalog', $content);
+                continue;
+            }
+            if ($insideColumns && $hasClass('info-card') && $this->isDiorama()
+                && ($card = $this->dioramaInfoCard($node)) !== null) {
+                $result[] = $card;
+                continue;
+            }
+            if ($insideAccordion && $hasClass('part-container') && $this->isDiorama()
+                && ($matrix = $this->dioramaPriceMatrix($node)) !== null) {
+                [$result[], $consumedThrough] = $matrix;
                 continue;
             }
             if ($hasClass('ex-row') && ($gallery = $this->untaggedGalleryShowcase($node)) !== null) {
@@ -268,6 +323,17 @@ class ProductUrlImportParser
                     : 'Imported as Button using built-in styles. Preset save1 was unavailable or did not match these buttons.');
                 continue;
             }
+            if ($hasClass('flex-container') && ($orderButtons = $this->standaloneOrderButtons($node)) !== null) {
+                $result[] = $orderButtons;
+                continue;
+            }
+            if ($tag === 'h2' && self::productPath((string) $this->source) === self::OMAMORI_PATH
+                && ($matrix = $this->omamoriPriceMatrix($node)) !== null) {
+                [$entry, $consumedThrough] = $matrix;
+                $result[] = $this->block('heading', ['text' => $this->plain($node), 'heading_style' => HeadingContent::sectionBarStyle()], ['tag' => 'h2']);
+                $result[] = $entry;
+                continue;
+            }
             if ($tag === 'form') {
                 if (strtolower($node->getAttribute('id')) === 'form'
                     || preg_match('/order|cart|estimate/i', $node->getAttribute('id').' '.$node->getAttribute('action'))
@@ -284,12 +350,25 @@ class ProductUrlImportParser
                 $title = $this->xpath->query('./label | ./summary', $node)->item(0);
                 $body = $this->xpath->query('./*[contains(concat(" ",normalize-space(@class)," ")," accordion-content ")]', $node)->item(0);
                 $label = $title ? $this->plain($title) : ($section ?: 'Details');
+                if ($title && ($faq = $this->faqAccordion($body ?? $node))) {
+                    if ($insideAccordion) {
+                        $result[] = $faq;
+                    } else {
+                        $entry = $this->block('accordion', ['title' => $label]);
+                        $entry['children'] = [$faq];
+                        $result[] = $entry;
+                    }
+                    continue;
+                }
                 if ($insideAccordion) {
                     $this->note($label, 'Nested accordion was flattened into its parent. Review whether it should be a separate Accordion.');
                     $result[] = $this->block('heading', ['text' => $label], ['tag' => 'h3']);
                     array_push($result, ...$this->accordionContent($node, $body, $label));
                 } else {
-                    $entry = $this->block('accordion', ['title' => $label]);
+                    $wrapper = $node->parentNode?->parentNode;
+                    $target = $this->isDiorama() && $wrapper instanceof DOMElement ? $wrapper->getAttribute('id') : null;
+                    $settings = in_array($target, self::DIORAMA_SECTION_LINKS, true) ? ['custom_id' => $target] : [];
+                    $entry = $this->block('accordion', ['title' => $label], $settings);
                     $entry['children'] = $this->accordionContent($node, $body, $label);
                     if (count($entry['children']) === 1 && $entry['children'][0]['type'] === 'related_blogs') {
                         $result[] = $this->block('heading', ['text' => mb_substr($label, 0, 1000)], ['tag' => 'h3']);
@@ -331,9 +410,16 @@ class ProductUrlImportParser
                 continue;
             }
 
-            if ($hasClass('row-slider') && ($pair = $this->singleSlidePhotoPair($node)) !== null) {
-                $result[] = $pair;
-                continue;
+            if ($hasClass('row-slider')) {
+                if (($pair = $this->singleSlidePhotoPair($node)) !== null) {
+                    $result[] = $pair;
+                    continue;
+                }
+                if ($this->xpath->query('./*/img', $node)->length === 2
+                    && ($row = $this->swatchRow($node, 'flex-item', 2)) !== null && $row['zoom'] && $row['hint']) {
+                    $result[] = $this->swatchBlock($row, 2, 15);
+                    continue;
+                }
             }
 
             if (($swatches = $this->styledSwatchGrid($node, $hasClass('luggage-color-grid'))) !== null) {
@@ -447,12 +533,11 @@ class ProductUrlImportParser
                         continue;
                     }
                     $content = ['text' => mb_substr($headingText, 0, 1000)];
-                    $usesAcrylicHeadingStyles = $tag === 'h2' && in_array(rtrim($this->source->getPath(), '/'), [
-                        '/products/acrylic/aurora',
-                        '/products/acrylic/rainbow',
-                    ], true);
-                    if ($usesAcrylicHeadingStyles && preg_match('/(?:^| )feature([1-3])(?: |$)/', $classes, $feature)) {
-                        $content['icon_url'] = 'https://hotmobily.jp/products/images/wappen/feature-wappen-0'.$feature[1].'.webp';
+                    $isSectionHeading = $tag === 'h2' && $parent instanceof DOMElement
+                        && $parent->getAttribute('id') === 'content_wrapper';
+                    if ($isSectionHeading && preg_match('/(?:^| )(feature[1-9])(?: |$)/', $classes, $feature)
+                        && isset($this->featureHeadingIcons[$feature[1]])) {
+                        $content['icon_url'] = $this->featureHeadingIcons[$feature[1]];
                         $this->images[$content['icon_url']] = true;
                         $content['heading_style'] = array_replace(HeadingContent::defaults(), [
                             'alignment' => 'left',
@@ -460,8 +545,10 @@ class ProductUrlImportParser
                             'text_color' => '#281600',
                             'show_underline' => false,
                         ]);
-                    } elseif ($usesAcrylicHeadingStyles && $parent instanceof DOMElement && $parent->getAttribute('id') === 'content_wrapper'
-                        && trim($classes) === '' && ! $node->hasAttribute('style')) {
+                    } elseif ($isSectionHeading && ($this->featureHeadingIcons !== []
+                        || self::productPath((string) $this->source) === self::OMAMORI_PATH)
+                        && (trim($classes) === '' || $hasClass('text-info'))
+                        && (! $node->hasAttribute('style') || preg_match('/^\s*margin-top\s*:\s*\d+px\s*;?\s*$/iD', $node->getAttribute('style')))) {
                         $content['heading_style'] = HeadingContent::sectionBarStyle();
                     } elseif ($hasClass('title-orange')) {
                         $content['heading_style'] = $this->headingPreset ?? array_replace(HeadingContent::defaults(), [
@@ -501,7 +588,27 @@ class ProductUrlImportParser
                 $result[] = $this->block('image', ['url' => $image['image_url'], 'alt' => $image['alt']]);
                 continue;
             }
-            if ($tag === 'a' && ($link = $this->absolute($node->getAttribute('href')))) {
+            if ($tag === 'div' && $node->childElementCount === 2 && $node->firstElementChild->tagName === 'img'
+                && $this->xpath->query('./*[contains(concat(" ",normalize-space(@class)," ")," camera-left ")]', $node)->length === 1
+                && preg_match('/^\s*openSimpleModal\(\s*this\s*,\s*\d+\s*\)\s*;?\s*$/D', $node->firstElementChild->getAttribute('onclick'))
+                && ($image = $this->image($node->firstElementChild))) {
+                $result[] = $this->swatchBlock(['swatches' => [$image], 'zoom' => true, 'hint' => true], 1, 0);
+                continue;
+            }
+            if ($tag === 'div' && $node->childElementCount === 1 && $this->plain($node) === '') {
+                $link = $node->firstElementChild;
+                if ($link->tagName === 'a' && $link->childElementCount === 1 && $link->firstElementChild->tagName === 'img'
+                    && $this->importedLink($link) !== null) {
+                    array_push($result, ...$this->sections($node, $section, $insideAccordion, $insideColumns));
+                    continue;
+                }
+            }
+            if ($tag === 'div' && $node->childElementCount === 1 && $node->firstElementChild->tagName === 'img'
+                && $this->plain($node) === '' && ($image = $this->image($node->firstElementChild))) {
+                $result[] = $this->block('image', ['url' => $image['image_url'], 'alt' => $image['alt']]);
+                continue;
+            }
+            if ($tag === 'a' && ($link = $this->importedLink($node))) {
                 $img = $this->xpath->query('./img', $node)->item(0);
                 if ($img && ($image = $this->image($img))) {
                     $zoom = $image['zoom_url'];
@@ -572,6 +679,13 @@ class ProductUrlImportParser
                         'entries' => $this->sections($child, $section, false, true),
                     ], $children);
                     $entries = array_merge(...array_column($columns, 'entries'));
+                    if ($hasClass('flex-container') && count($columns) === 3 && $columns[2]['entries'] === []
+                        && ($columns[0]['entries'][0]['content']['appearance'] ?? null) === 'carousel'
+                        && ($columns[0]['entries'][0]['type'] ?? null) === 'multi_photo'
+                        && ($columns[1]['entries'][0]['type'] ?? null) === 'heading') {
+                        $columns = array_slice($columns, 0, 2);
+                        $columns[0]['width'] = $columns[1]['width'] = 6;
+                    }
                     if (in_array('order_marker', array_column($entries, 'type'), true)
                         || in_array([], array_column($columns, 'entries'), true)) {
                         array_push($result, ...$entries);
@@ -590,6 +704,62 @@ class ProductUrlImportParser
         }
 
         return $result;
+    }
+
+    private function faqAccordion(DOMElement $body): ?array
+    {
+        $questions = $this->xpath->query('.//*[contains(concat(" ",normalize-space(@class)," ")," quest ")]', $body);
+        if ($questions->length === 0 || $questions->length > FaqAccordionContent::MAX_ITEMS) {
+            return null;
+        }
+
+        $items = [];
+        foreach ($questions as $badge) {
+            // The last entry can share the list wrapper with the other entries.
+            $question = $badge->nextElementSibling;
+            $answerBadge = $question?->nextElementSibling;
+            $shortAnswer = $answerBadge?->nextElementSibling;
+            $details = $shortAnswer?->nextElementSibling;
+            if (! $question || ! $answerBadge || ! $shortAnswer || ! $details
+                || $this->plain($badge) !== 'Q' || $this->plain($answerBadge) !== 'A'
+                || ! $this->xpath->evaluate('contains(concat(" ",normalize-space(@class)," ")," q-detail ")', $question)
+                || ! $this->xpath->evaluate('contains(concat(" ",normalize-space(@class)," ")," q-detail ")', $shortAnswer)
+                || ! $details->hasAttribute('id')) {
+                return null;
+            }
+
+            $toggle = $this->xpath->query('.//a[@onclick] | .//button[@aria-controls] | .//a[@href]', $shortAnswer)->item(0);
+            $panelId = $details->getAttribute('id');
+            if (! $toggle || ! $this->plain($question) || $panelId === ''
+                || ($toggle->getAttribute('aria-controls') !== $panelId
+                    && $toggle->getAttribute('href') !== '#'.$panelId
+                    && ! str_contains($toggle->getAttribute('onclick'), '#'.$panelId."'")
+                    && ! str_contains($toggle->getAttribute('onclick'), '#'.$panelId.'"'))) {
+                return null;
+            }
+
+            $shortCopy = $shortAnswer->cloneNode(true);
+            foreach (iterator_to_array($this->xpath->query('.//a | .//button', $shortCopy)) as $link) {
+                $link->remove();
+            }
+
+            $detailsCopy = $details->cloneNode(true);
+            foreach ($this->xpath->query('.//a[@href]', $detailsCopy) as $link) {
+                $link->setAttribute('href', $this->absolute($link->getAttribute('href')) ?? '');
+            }
+            $answerHtml = '';
+            foreach ($detailsCopy->childNodes as $child) {
+                $answerHtml .= $child->ownerDocument->saveHTML($child);
+            }
+
+            $items[] = [
+                'question' => $this->plain($question),
+                'short_answer' => $this->plain($shortCopy),
+                'answer_html' => trim($answerHtml),
+            ];
+        }
+
+        return $this->block('faq_accordion', ['items' => $items]);
     }
 
     private function accordionContent(DOMElement $accordion, ?DOMElement $body, string $label): array
@@ -625,6 +795,15 @@ class ProductUrlImportParser
     private function filteredProductCatalog(DOMElement $filters): ?array
     {
         $grid = $filters->nextElementSibling;
+        $banner = null;
+        if ($grid?->tagName === 'a' && $grid->childElementCount === 1 && $grid->firstElementChild->tagName === 'img'
+            && ($link = $this->absolute($grid->getAttribute('href'))) !== null) {
+            $banner = [$grid->firstElementChild, $link];
+            $grid = $grid->nextElementSibling;
+        }
+        while ($grid?->tagName === 'br') {
+            $grid = $grid->nextElementSibling;
+        }
         $script = $grid?->nextElementSibling;
         if (! $grid || ! preg_match('/(?:^|\s)bulk(?:\s|$)/', $grid->getAttribute('class')) || $script?->tagName !== 'script'
             || ! preg_match('/\b(?:var|const|let)\s+filterMap\s*=\s*\{([^{}]+)\}\s*;/', $script->textContent, $map)) {
@@ -689,12 +868,20 @@ class ProductUrlImportParser
         }
 
         $intro = $this->xpath->query('./p', $filters)->item(0);
+        $bannerContent = [];
+        if ($banner && ($photo = $this->image($banner[0]))) {
+            $bannerContent = [
+                'banner_image_url' => $photo['image_url'],
+                'banner_alt' => $photo['alt'],
+                'banner_url' => $banner[1],
+            ];
+        }
 
         return [[
             'description' => $intro ? ($sanitizer->sanitize($intro->ownerDocument->saveHTML($intro)) ?? '') : '',
             'categories' => array_values($categories),
             'items' => $items,
-        ], $grid];
+        ] + $bannerContent, $grid];
     }
 
     private function optionCardRows(DOMElement $first): ?array
@@ -974,7 +1161,7 @@ class ProductUrlImportParser
                 $swatch['zoom_url'] = $photo['zoom_url'];
             }
             $swatches[] = $swatch;
-            $zoomable[] = $lightbox || (bool) preg_match('/^\s*openSimpleModal\(\s*this\s*\)\s*;?\s*$/D', $image->getAttribute('onclick'));
+            $zoomable[] = $lightbox || (bool) preg_match('/^\s*openSimpleModal2?\(\s*this\s*\)\s*;?\s*$/D', $image->getAttribute('onclick'));
             $hasZoomHint = $hasZoomHint || $hintText !== '';
         }
         if (! $swatches || count(array_unique($zoomable)) > 1) return null;
@@ -1155,6 +1342,41 @@ class ProductUrlImportParser
         return [...$entries, ...$this->sections($details, '', false, true)];
     }
 
+    private function isDiorama(): bool
+    {
+        return self::productPath((string) $this->source) === self::DIORAMA_PATH;
+    }
+
+    private function importedLink(DOMElement $link): ?string
+    {
+        if ($this->isDiorama() && preg_match('/^\s*GotoDiv\(\s*([2367])\s*\)\s*;?\s*$/D', $link->getAttribute('onclick'), $match)) {
+            return '#'.self::DIORAMA_SECTION_LINKS[(int) $match[1]];
+        }
+
+        return $this->absolute($link->getAttribute('href'));
+    }
+
+    private function dioramaInfoCard(DOMElement $node): ?array
+    {
+        $heading = $this->xpath->query('./h3', $node)->item(0);
+        $description = $this->xpath->query('./p', $node)->item(0);
+        $imageLink = $this->xpath->query('./a[img]', $node)->item(0);
+        $detailLink = $this->xpath->query('./div/a', $node)->item(0);
+        if (! $heading || ! $description || ! $imageLink || ! $detailLink
+            || ! ($image = $this->image($imageLink->getElementsByTagName('img')->item(0)))) {
+            return null;
+        }
+
+        return $this->block('info_card', [
+            'title' => $this->plain($heading),
+            'image_url' => $image['image_url'],
+            'image_link_url' => $this->importedLink($imageLink) ?? '',
+            'description' => $this->plain($description),
+            'link_text' => $this->plain($detailLink),
+            'link_url' => $this->importedLink($detailLink) ?? '',
+        ]);
+    }
+
     private function relatedBlogs(DOMElement $row): ?array
     {
         $articles = [];
@@ -1169,7 +1391,7 @@ class ProductUrlImportParser
             $title = $this->plain($titleLink);
             $image = $this->xpath->query('./img', $thumbnailLink)->item(0);
             if (! $url || strlen($url) > 2000 || parse_url($url, PHP_URL_HOST) !== $this->source->getHost()
-                || ! preg_match('~^/blog-content/[a-z0-9_-]+(?:\.php)?/?$~iD', parse_url($url, PHP_URL_PATH) ?? '')
+                || ! preg_match('~^/(?:blog-content|lp)/[a-z0-9_-]+(?:\.php)?/?$~iD', parse_url($url, PHP_URL_PATH) ?? '')
                 || $url !== $this->absolute($thumbnailLink->getAttribute('href'))
                 || $title === '' || ! $image || ! ($photo = $this->image($image))) {
                 break;
@@ -1517,6 +1739,176 @@ class ProductUrlImportParser
         return $items ? [$items, $lastBody] : null;
     }
 
+    private function standaloneOrderButtons(DOMElement $node): ?array
+    {
+        $anchors = $this->xpath->query('.//a', $node);
+        if ($anchors->length !== 2 || $node->childElementCount !== 2) {
+            return null;
+        }
+        $buttons = [];
+        foreach (['ord-btn' => ['ご注文', 'cart', '#ff9900'], 'est-btn' => ['見積書作成', 'none', '#293b4c']] as $class => [$label, $icon, $color]) {
+            $anchor = $this->xpath->query('.//a[@href="#est-content" and contains(concat(" ",normalize-space(@class)," ")," '.$class.' ")]', $node)->item(0);
+            if (! $anchor || $this->plain($anchor) !== $label) {
+                return null;
+            }
+            $buttons[] = array_replace(ButtonGroupContent::appearance(), [
+                'id' => 'button-'.Str::uuid(),
+                'text' => $label,
+                'url' => '#order-form',
+                'target' => '_self',
+                'link_mode' => 'link',
+                'icon' => $icon,
+                'background_color' => $color,
+                'border_color' => $color,
+            ]);
+        }
+
+        return $this->block('button', array_replace(ButtonGroupContent::defaults(), ['columns' => 2, 'items' => $buttons]));
+    }
+
+    private function dioramaPriceMatrix(DOMElement $controls): ?array
+    {
+        $groupHeading = $this->xpath->query('./h3', $controls)->item(0);
+        $heading = $this->xpath->query('following-sibling::*[not(self::br)][1][self::h3]', $controls)->item(0);
+        $wrapper = $heading?->nextElementSibling;
+        $labels = $wrapper ? $this->xpath->query('./table[@id="table-price"]/thead/tr/*[position()>1]', $wrapper) : null;
+        if (! $groupHeading || ! $labels || $labels->length !== count(self::DIORAMA_PRICE_SIZES)) {
+            return null;
+        }
+
+        $options = [];
+        $variants = [];
+        $default = null;
+        foreach ($this->xpath->query('.//label[input[@type="radio"][@name="prc_screen"]]', $controls) as $label) {
+            $input = $this->xpath->query('./input[@name="prc_screen"]', $label)->item(0);
+            $screen = $input->getAttribute('value');
+            if (! in_array($screen, ['1', '2'], true) || isset($options[$screen])) {
+                return null;
+            }
+            $id = 'screen-'.$screen;
+            $options[$screen] = ['id' => $id, 'label' => $this->plain($label)];
+            if ($input->hasAttribute('checked')) {
+                $default = $id;
+            }
+            if ($rows = $this->dioramaPrices[$id] ?? []) {
+                $variants[] = ['selections' => ['screen' => $id], 'rows' => $rows];
+            }
+        }
+        if (count($options) !== 2) {
+            return null;
+        }
+
+        $sizes = [];
+        foreach ($labels as $index => $label) {
+            $sizes[] = ['id' => self::DIORAMA_PRICE_SIZES[$index], 'label' => $this->plain($label)];
+        }
+        if (count($variants) !== 2) {
+            $this->note($this->plain($heading), sprintf('Imported %d of 2 source price combinations. Set the remaining prices in Price Matrix.', count($variants)));
+        }
+
+        return [$this->block('price_matrix', [
+            'title' => '',
+            'table_title' => $this->plain($heading),
+            'tax_display' => 'both_yen',
+            'option_groups' => [[
+                'id' => 'screen', 'label' => $this->plain($groupHeading), 'options' => array_values($options),
+                'default_option' => $default, 'display_type' => 'vertical',
+            ]],
+            'sizes' => $sizes,
+            'variants' => $variants,
+        ]), $wrapper];
+    }
+
+    private function omamoriPriceMatrix(DOMElement $heading): ?array
+    {
+        if ($this->plain($heading) !== '価格表') {
+            return null;
+        }
+        $nextContent = static function (?DOMElement $element): ?DOMElement {
+            $next = $element?->nextElementSibling;
+            while ($next?->tagName === 'br') {
+                $next = $next->nextElementSibling;
+            }
+
+            return $next;
+        };
+        $description = $heading->nextElementSibling;
+        $deliveryHeading = $nextContent($description);
+        $deliveryControls = $deliveryHeading?->nextElementSibling;
+        $printControls = $deliveryControls?->nextElementSibling;
+        $tableHeading = $nextContent($printControls);
+        $wrapper = $tableHeading?->nextElementSibling;
+        if ($description?->tagName !== 'p' || $deliveryHeading?->tagName !== 'h3'
+            || $tableHeading?->tagName !== 'h3' || ! $wrapper) {
+            return null;
+        }
+        $column = $this->xpath->query('./table[@id="table-price"]/thead/tr/*[2]', $wrapper)->item(0);
+        $size = $column ? $this->plain($column) : '';
+        $printHeading = $this->xpath->query('./h3', $printControls)->item(0);
+        if ($size === '' || ! $printHeading) {
+            return null;
+        }
+
+        $groups = [];
+        foreach ([
+            ['delivery', 'prc_delivery', $deliveryHeading, $deliveryControls],
+            ['screen', 'prc_screen', $printHeading, $printControls],
+        ] as [$id, $name, $label, $controls]) {
+            $options = [];
+            $default = null;
+            foreach ($this->xpath->query('.//label[input[@type="radio" and @name="'.$name.'"]]', $controls) as $option) {
+                $input = $this->xpath->query('./input[@name="'.$name.'"]', $option)->item(0);
+                $value = $input->getAttribute('value');
+                $optionLabel = $this->plain($option);
+                if (! in_array((int) $value, self::OMAMORI_PRICE_OPTIONS[$id], true) || ! ctype_digit($value) || $optionLabel === '') {
+                    return null;
+                }
+                $optionId = $id.'-'.(int) $value;
+                $options[] = ['id' => $optionId, 'label' => $optionLabel];
+                if ($input->hasAttribute('checked')) {
+                    $default = $optionId;
+                }
+            }
+            if (array_column($options, 'id') !== array_map(fn (int $value) => $id.'-'.$value, self::OMAMORI_PRICE_OPTIONS[$id])) {
+                return null;
+            }
+            $groups[] = [
+                'id' => $id, 'label' => $this->plain($label), 'options' => $options, 'default_option' => $default,
+                'display_type' => $id === 'screen' ? 'vertical' : 'horizontal',
+            ];
+        }
+
+        $copy = $description->cloneNode(true);
+        foreach ($copy->getElementsByTagName('a') as $link) {
+            if ($link->getAttribute('href') === '#est-content') {
+                $link->setAttribute('href', '#order-form');
+            }
+        }
+        $variants = [];
+        foreach ($groups[0]['options'] as $delivery) {
+            foreach ($groups[1]['options'] as $screen) {
+                $rows = $this->omamoriPrices[$delivery['id'].'|'.$screen['id']] ?? [];
+                if ($rows !== []) {
+                    $variants[] = ['selections' => ['delivery' => $delivery['id'], 'screen' => $screen['id']], 'rows' => $rows];
+                }
+            }
+        }
+        $this->note('数量・サイズ別価格表', $variants === []
+            ? 'The source price data was unavailable. Set the Price Matrix values or link local Price Rules.'
+            : sprintf('Imported %d of 6 price combinations as displayed values. Link local Price Rules for live prices.', count($variants)));
+
+        return [$this->block('price_matrix', [
+            'title' => '',
+            'description' => $copy->ownerDocument->saveHTML($copy),
+            'description_format' => 'html',
+            'table_title' => $this->plain($tableHeading),
+            'tax_display' => 'both',
+            'option_groups' => $groups,
+            'sizes' => [['id' => 'size50', 'label' => $size]],
+            'variants' => $variants,
+        ]), $wrapper];
+    }
+
     private function resourceButtons(DOMElement $node): ?array
     {
         $main = $this->xpath->query('.//a[@href="#est-content"]', $node);
@@ -1611,6 +2003,27 @@ class ProductUrlImportParser
         }
 
         $rows = $this->xpath->query('./tr | ./tbody/tr | ./thead/tr', $table);
+        if ($this->isDiorama() && $rows->length === 3) {
+            $labels = $this->xpath->query('./td | ./th', $rows->item(1));
+            $dates = $this->xpath->query('./td/*[starts-with(@id,"date_create")]', $rows->item(2));
+            if ($labels->length === 2 && $dates->length === 2
+                && $dates->item(0)->getAttribute('id') === 'date_create'
+                && $dates->item(1)->getAttribute('id') === 'date_create2') {
+                return [
+                    'display_type' => 'summary',
+                    'intro_text' => $this->plain($rows->item(0)),
+                    'start_label' => $this->plain($labels->item(0)),
+                    'start_background' => '#b5deff',
+                    'schedules' => [[
+                        'id' => 'shipping-'.Str::uuid(),
+                        'label' => $this->plain($labels->item(1)),
+                        'days' => self::DIORAMA_SHIPPING_DAYS,
+                        'theme' => 'pink',
+                        'background_color' => '#ffcccc',
+                    ]],
+                ];
+            }
+        }
         if ($rows->length < 5 || $rows->length > 41 || $rows->length % 2 === 0) {
             return null;
         }
@@ -1973,7 +2386,7 @@ class ProductUrlImportParser
                 $image = $this->image($element);
                 $element->setAttribute('src', $image['image_url'] ?? '');
             } elseif ($element->tagName === 'a') {
-                $element->setAttribute('href', $this->absolute($element->getAttribute('href')) ?? '');
+                $element->setAttribute('href', $this->importedLink($element) ?? '');
             }
         }
         $chunks = $this->textChunks($copy, new RichTextSanitizer);

@@ -7,6 +7,122 @@ use Tests\TestCase;
 
 class DynamicProductViewTest extends TestCase
 {
+    public function test_pdf_defaults_to_order_specifications_and_production_charges_independently(): void
+    {
+        $product = new Product([
+            'name' => 'PDF product',
+            'slug' => 'pdf-product',
+            'preview_summary_custom_rows' => [
+                ['key' => 'preview-custom-size', 'label' => 'Custom size', 'content' => '90×90mm', 'sort_order' => 1, 'detail_sort_order' => 1],
+            ],
+        ]);
+        $data = [
+            'product' => $product,
+            'orderSteps' => [['name' => 'Options', 'groups' => [[
+                'id' => 10, 'name' => 'Attachment', 'display_type' => 'radio_list', 'is_required' => false, 'help_text' => null,
+                'show_in_order_summary' => true, 'summary_label' => 'Detail label', 'summary_sort_order' => 2,
+                'show_in_price_summary' => true, 'price_summary_label' => 'Production label', 'price_summary_option_id' => 11,
+                'options' => [['id' => 11, 'name' => 'Clasp', 'is_default' => true, 'images' => [], 'detail' => null]],
+            ]]]],
+        ];
+
+        $render = fn () => \Illuminate\Support\Facades\Blade::render(
+            "@include('products.partials.admin-order-form') @stack('scripts')",
+            $data
+        );
+        $html = $render();
+        $this->assertMatchesRegularExpression('/data-configured-pdf-summary-container.*?preview-custom-size.*?90×90mm.*?Detail label.*?data-configured-pdf-summary="group-10"/su', $html);
+        $this->assertStringContainsString('Production label', explode(';', explode('const pdfPriceFields = ', $html, 2)[1], 2)[0]);
+
+        $product->pdf_price_summary_fields = [['key' => 'group-10', 'label' => 'PDF only charge']];
+        $html = $render();
+        $this->assertStringContainsString('PDF only charge', explode(';', explode('const pdfPriceFields = ', $html, 2)[1], 2)[0]);
+        $this->assertMatchesRegularExpression('/data-configured-pdf-summary-container.*?Detail label/s', $html);
+    }
+
+    public function test_campaign_image_is_only_rendered_during_its_japan_schedule(): void
+    {
+        $image = '/images/campaign-banner.webp';
+        $block = ['id' => 'campaign', 'type' => 'image'];
+        $layout = ['rows' => [['columns' => [['width' => 12, 'blocks' => [$block]]]]]];
+        $data = [
+            'product' => new Product(['name' => 'Campaign product', 'slug' => 'campaign-product']),
+            'layout' => $layout,
+            'publishedAt' => null,
+        ];
+        $pageController = app(\App\Http\Controllers\Api\V1\Admin\ProductPageController::class);
+        $data['contents'] = $pageController->sanitizePreviewContent($layout, [
+            'campaign' => [
+                'url' => $image,
+                'campaign_enabled' => true,
+                'campaign_starts_at' => '2026-12-14T09:00',
+                'campaign_ends_at' => '2027-01-05T00:00',
+            ],
+        ]);
+        $this->assertSame('2026-12-14T09:00', $data['contents']['campaign']['campaign_starts_at']);
+
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-13 23:59:59 UTC'), function () use ($data, $image) {
+            $this->view('products.show', $data)->assertDontSee($image);
+            $this->view('products.show', $data + ['showScheduledImages' => true])->assertSee($image);
+        });
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-14 00:00:00 UTC'), function () use ($data, $image) {
+            $this->view('products.show', $data)->assertSee($image);
+        });
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2027-01-04 15:00:00 UTC'), function () use ($data, $image) {
+            $this->view('products.show', $data)->assertDontSee($image);
+            $data['contents']['campaign']['campaign_enabled'] = false;
+            $this->view('products.show', $data)->assertSee($image);
+        });
+    }
+
+    public function test_image_campaign_rejects_end_times_before_the_start(): void
+    {
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+
+        \App\Support\ImageCampaign::normalize([
+            'campaign_enabled' => true,
+            'campaign_starts_at' => '2026-12-14T09:00',
+            'campaign_ends_at' => '2026-12-14T08:59',
+        ]);
+    }
+
+    public function test_product_header_email_share_uses_the_product_content_and_public_url(): void
+    {
+        $subject = 'ホットモバイリーのこの商品を推薦したいと思います';
+        $product = new Product([
+            'name' => 'Aurora',
+            'slug' => 'acrylic/aurora',
+            'meta_description' => '丈夫なアクキー & オリジナルデザイン',
+            'canonical_url' => 'https://hotmobily.jp/products/acrylic/aurora.php',
+        ]);
+        $data = [
+            'block' => ['id' => 'header', 'type' => 'product_header'],
+            'contents' => ['header' => ['title' => 'オーロラアクリルキーホルダー', 'show_share' => true]],
+            'product' => $product,
+            'publishedAt' => null,
+        ];
+        $render = fn () => view('products.partials.block', $data)->render();
+        $parseMail = function (string $html): array {
+            $this->assertMatchesRegularExpression('/href="mailto:\?[^"]+">シェアする<\/a>/', $html);
+            preg_match('/href="mailto:\?([^"]+)"/', $html, $match);
+            parse_str(html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5), $mail);
+            return $mail;
+        };
+
+        $mail = $parseMail($render());
+        $this->assertSame(['subject' => $subject, 'body' => $subject."\r\n\r\n"
+            ."オーロラアクリルキーホルダー\r\n丈夫なアクキー & オリジナルデザイン\r\n\r\n"
+            .'詳細はこちら:https://hotmobily.jp/products/acrylic/aurora.php'], $mail);
+
+        $product->slug = 'acrylic/recycle';
+        $product->canonical_url = null;
+        $product->meta_description = null;
+        $this->assertStringEndsWith('詳細はこちら:'.url('/products/acrylic/recycle'), $parseMail($render())['body']);
+
+        $data['contents']['header']['show_share'] = false;
+        $this->assertStringNotContainsString('mailto:', view('products.partials.block', $data)->render());
+    }
+
     public function test_the_floating_cart_link_is_only_visible_on_cart_order_products(): void
     {
         $product = new Product(['name' => 'Keyholder', 'slug' => 'keyholder', 'order_flow' => 'cart']);

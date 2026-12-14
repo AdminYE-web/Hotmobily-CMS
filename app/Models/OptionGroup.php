@@ -13,6 +13,7 @@ class OptionGroup extends Model
         'display_type',
         'color_card_columns',
         'image_grid_show_name',
+        'image_grid_layout',
         'description',
         'help_text',
         'remark_text',
@@ -27,6 +28,7 @@ class OptionGroup extends Model
         return [
             'color_card_columns' => 'integer',
             'image_grid_show_name' => 'boolean',
+            'new_product_defaults' => 'array',
             'is_main_price_group' => 'boolean',
             'is_required' => 'boolean',
             'show_in_order_summary' => 'boolean',

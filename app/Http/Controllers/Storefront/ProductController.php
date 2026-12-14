@@ -370,6 +370,7 @@ class ProductController extends Controller
                 'contents' => $blocks,
 
                 'visualEditorPreview' => $snapshot !== null && $visualEditorPreview,
+                'showScheduledImages' => $previewDraft,
 
                 'publishedAt' => $product->page?->published_at,
 
@@ -513,7 +514,7 @@ class ProductController extends Controller
         $selectedOptionIds = array_map('intval', $validated['selected_option_ids'] ?? []);
         $this->validateSelectedOptionQuantity($product, $quantity, $selectedOptionIds);
         $this->validateProductPriceRange($product, $quantity, $selectedOptionIds);
-        $validated = $this->repriceOptionQuantityOrder($product, $validated, $quantity, $selectedOptionIds);
+        $validated = $this->repriceConfiguredOrder($product, $validated, $quantity, $selectedOptionIds);
 
         $orderValues = collect(json_decode((string) ($validated['order_values'] ?? '[]'), true) ?: [])
             ->filter(static fn ($field): bool => is_array($field))
@@ -1134,7 +1135,7 @@ class ProductController extends Controller
         $selectedOptionIds = array_map('intval', $validated['selected_option_ids'] ?? []);
         $this->validateSelectedOptionQuantity($product, $requestedQuantity, $selectedOptionIds);
         $this->validateProductPriceRange($product, $requestedQuantity, $selectedOptionIds);
-        $validated = $this->repriceOptionQuantityOrder($product, $validated, $requestedQuantity, $selectedOptionIds, true);
+        $validated = $this->repriceConfiguredOrder($product, $validated, $requestedQuantity, $selectedOptionIds, true);
 
         $summaryRows = collect($validated['summary'] ?? [])
             ->map(static fn (array $row): array => [
@@ -1514,6 +1515,7 @@ class ProductController extends Controller
                         'display_type' => $group->display_type ?: 'button',
                         'color_card_columns' => $group->color_card_columns ?? 5,
                         'image_grid_show_name' => (bool) $group->image_grid_show_name,
+                        'image_grid_layout' => $group->image_grid_layout ?? 'compact',
                         'help_text' => $assignment->help_text ?? $group->help_text,
                         'quantity_min' => $assignment->quantity_min,
                         'quantity_max' => $assignment->quantity_max,
@@ -1603,12 +1605,20 @@ class ProductController extends Controller
      * price-rule screens; this keeps the order form independent from Eloquent
      * model internals and avoids exposing rule names or timestamps.
      *
-     * @return array{price_display_type: string, product_rules: list<array<string, mixed>>, option_rules: list<array<string, mixed>>}
+     * @return array{price_display_type: string, discount_basis_points: int, discount_schedule: array|null, shipping_fee: int, shipping_free_minimum: int|null, product_rules: list<array<string, mixed>>, option_rules: list<array<string, mixed>>}
      */
     protected function storefrontOrderPricing(Product $product): array
     {
         $pricing = [
             'price_display_type' => $product->price_display_type === 'without_tax' ? 'without_tax' : 'with_tax',
+            'discount_basis_points' => $product->activeDiscountBasisPoints(),
+            'discount_schedule' => (float) $product->discount_percent > 0 && ($product->discount_starts_at || $product->discount_ends_at)
+                ? [
+                    'basis_points' => (int) round((float) $product->discount_percent * 100),
+                    'starts_at' => $product->discount_starts_at?->getTimestamp(),
+                    'ends_at' => $product->discount_ends_at?->getTimestamp(),
+                ]
+                : null,
             'shipping_fee' => (int) ($product->shipping_fee ?? 800),
             'shipping_free_minimum' => $product->shipping_free_minimum,
             'product_rules' => [],
@@ -1799,16 +1809,21 @@ class ProductController extends Controller
             $chargeLines[$id][$priceType] = $line;
         }
         $subtotal = $baseAmount + array_sum($charges);
+        $discount = intdiv(max(0, $subtotal) * $pricing['discount_basis_points'], 10000);
         $shipping = $pricing['shipping_free_minimum'] !== null
             && round($withoutTax ? $base * 1.1 : $base) >= (int) $pricing['shipping_free_minimum']
             ? 0 : (int) round($pricing['shipping_fee'] * ($withoutTax ? 1 : 1.1));
-        $tax = $withoutTax ? intdiv($subtotal + $shipping, 10) : null;
-        $total = $subtotal + $shipping + ($tax ?? 0);
+        $amountBeforeTax = $subtotal - $discount + $shipping;
+        $tax = $withoutTax ? intdiv($amountBeforeTax, 10) : null;
+        $total = $amountBeforeTax + ($tax ?? 0);
         $priceRows = [['label' => '商品代金', 'amount' => $baseAmount, 'kind' => 'product']];
         foreach ($charges as $id => $amount) {
             $priceRows[] = ['label' => $optionNames[$id], 'key' => $confirmLabels[$id]['key'], 'amount' => $amount, 'kind' => 'charge'];
         }
         $priceRows[] = ['label' => $withoutTax ? '小計(税抜)' : '小計(税込)', 'amount' => $subtotal, 'kind' => 'subtotal'];
+        if ($discount > 0) {
+            $priceRows[] = ['label' => 'お値引き', 'amount' => $discount, 'kind' => 'discount'];
+        }
         $priceRows[] = ['label' => $withoutTax ? '送料(税抜)' : '送料(税込)', 'amount' => $shipping, 'kind' => 'shipping'];
         if ($tax !== null) {
             $priceRows[] = ['label' => '消費税(10%)', 'amount' => $tax, 'kind' => 'tax'];
@@ -1817,7 +1832,7 @@ class ProductController extends Controller
 
         return [
             'summary' => OrderSummaryFields::appendPreviewRows($summary, $product->preview_summary_custom_rows ?? []), 'priceRows' => $priceRows,
-            'quote' => ['product' => $baseAmount, 'subtotal' => $subtotal, 'shipping' => $shipping, 'tax' => $tax, 'total' => $total],
+            'quote' => ['product' => $baseAmount, 'subtotal' => $subtotal, 'discount' => $discount, 'shipping' => $shipping, 'tax' => $tax, 'total' => $total],
             'chargeLines' => $chargeLines,
             'optionCounts' => $optionQuantities['counts'],
             'optionQuantities' => $optionQuantities['values'],
@@ -1827,10 +1842,10 @@ class ProductController extends Controller
         ];
     }
 
-    private function repriceOptionQuantityOrder(Product $product, array $payload, int $quantity, array $selected, bool $pdf = false): array
+    private function repriceConfiguredOrder(Product $product, array $payload, int $quantity, array $selected, bool $pdf = false): array
     {
         $groups = collect($this->storefrontOrderSteps($product))->flatMap(fn (array $step) => $step['groups']);
-        if (! $groups->contains('display_type', 'option_quantity')) {
+        if ((float) $product->discount_percent <= 0 && ! $groups->contains('display_type', 'option_quantity')) {
             return $payload;
         }
 
@@ -1840,7 +1855,7 @@ class ProductController extends Controller
             'option_quantities' => $payload['option_quantities'] ?? [],
         ]);
         $payload['option_quantities'] = $result['optionQuantities'];
-        $totals = $result['quote'] + ['discount' => 0];
+        $totals = $result['quote'];
         foreach (['subtotal', 'shipping', 'tax', 'discount', 'total'] as $kind) {
             $payload[$kind.'_amount'] = $totals[$kind];
         }
@@ -1865,7 +1880,7 @@ class ProductController extends Controller
                     continue;
                 }
                 $key = $row['key'] ?? '';
-                $source = $pdf ? null : ($configuredFields[$key]['price_option_id'] ?? null);
+                $source = $pdf && !empty($product->pdf_price_summary_fields) ? null : ($configuredFields[$key]['price_option_id'] ?? null);
                 $ids = match (true) {
                     $source !== null => [$source],
                     str_starts_with($key, 'option-') => [(int) substr($key, 7)],

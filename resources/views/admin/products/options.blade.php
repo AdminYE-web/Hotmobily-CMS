@@ -67,7 +67,7 @@
                     <details class="manage-options-accordion summary-builder mt-4">
                         <summary>
                             <span class="manage-options-accordion-title">Order Summary Settings</span>
-                            <span class="manage-options-accordion-description">Configure the fields, display names, and order separately for each summary section.</span>
+                            <span class="manage-options-accordion-description">Detailed summary and Production charges are used when a page’s corresponding list is empty at save.</span>
                         </summary>
                         <div class="summary-builder-body">
                             <div class="summary-config-grid">
@@ -133,7 +133,7 @@
                                 <details class="summary-config-panel manage-options-accordion">
                                     <summary>
                                         <span class="manage-options-accordion-title">PDF export - Product specification</span>
-                                        <span class="manage-options-accordion-description">Choose the fields, display names, and order in the exported PDF. This is independent from the storefront summaries.</span>
+                                        <span class="manage-options-accordion-description">Leave this list empty to use Detailed summary (bottom).</span>
                                     </summary>
                                     <div class="summary-config-panel-body">
                                         <div class="d-flex flex-wrap justify-content-end gap-2 mb-2">
@@ -157,11 +157,11 @@
                                     <div class="summary-config-panel-body">
                                         <label for="pdf-price-summary-mode">Price fields</label>
                                         <select id="pdf-price-summary-mode" name="pdf_price_summary_mode" class="form-control form-control-sm mb-2" style="max-width:360px">
-                                            <option value="specification" @selected($product->pdf_price_summary_fields === null)>Use Product specification fields</option>
-                                            <option value="custom" @selected($product->pdf_price_summary_fields !== null)>Choose price fields separately</option>
+                                            <option value="order_summary" @selected(empty($product->pdf_price_summary_fields))>Use Production charges (price)</option>
+                                            <option value="custom" @selected(!empty($product->pdf_price_summary_fields))>Choose price fields separately</option>
                                         </select>
                                         <p class="text-muted small mb-2">The base product price and totals are included automatically. Leave a display name blank to use the group name or the selected option name for attachments and backing cards.</p>
-                                        <div id="pdf-price-summary-editor" @if ($product->pdf_price_summary_fields === null) hidden @endif>
+                                        <div id="pdf-price-summary-editor" @if (empty($product->pdf_price_summary_fields)) hidden @endif>
                                             <div class="d-flex justify-content-end mb-2">
                                                 <button id="generate-pdf-price-summary" type="button" class="btn btn-sm btn-outline-primary">+ Generate List</button>
                                             </div>
@@ -1021,6 +1021,8 @@ HTML;
                     const maxInput = document.querySelector(`input[name="quantity_limits[${group.id}][max]"]`);
                     if (minInput) group.quantity_min = minInput.value;
                     if (maxInput) group.quantity_max = maxInput.value;
+                    const saveOrderDefaults = document.querySelector(`input[name="save_option_order_defaults[${group.id}]"]`);
+                    if (saveOrderDefaults) group.save_order_defaults = saveOrderDefaults.checked;
                     if (group.display_type === 'option_quantity') {
                         const fields = document.querySelectorAll(`[name^="option_quantity_settings[${group.id}]"]`);
                         if (fields.length) group.option_quantity = Object.fromEntries(Array.from(fields, field => [field.dataset.optionQuantitySetting, field.value]));
@@ -1035,6 +1037,7 @@ HTML;
                         option.is_selected = selected.checked;
                         option.is_default = document.querySelector(`input[name="option_config[${option.id}][is_default]"]`)?.checked || false;
                         option.is_active = document.querySelector(`input[name="option_config[${option.id}][is_active]"]`)?.checked || false;
+                        option.save_as_default = document.querySelector(`input[name="option_config[${option.id}][save_as_default]"]`)?.checked || false;
                         option.quantity_rule = document.querySelector(`select[name="option_config[${option.id}][quantity_rule]"]`)?.value || 'no_limit';
                         option.min_qty = document.querySelector(`input[name="option_config[${option.id}][min_qty]"]`)?.value || '';
                         option.max_qty = document.querySelector(`input[name="option_config[${option.id}][max_qty]"]`)?.value || '';
@@ -1082,6 +1085,7 @@ HTML;
                 }
                 if (!group.options.length) return '<div class="text-muted small py-2">No active Product Options in this Option Group.</div>';
 
+                const selectedCount = group.options.filter(option => option.is_selected).length;
                 return group.options.map(function (option) {
                     const color = option.color_code
                         ? `<span class="option-color" style="background:${escapeHtml(option.color_code)}"></span><code>${escapeHtml(option.color_code)}</code>`
@@ -1108,7 +1112,12 @@ HTML;
                             <code class="small ml-1">${escapeHtml(option.option_code)}</code>
                         </div>
                         <div>${detail}</div>
-                        <div class="text-nowrap">${color} <span class="text-muted small ml-1">${option.image_count} image(s)</span></div>
+                        <div>
+                            <span class="text-nowrap">${color} <span class="text-muted small ml-1">${option.image_count} image(s)</span></span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary ml-2 btn-move-after-selected"
+                                title="Move below the last selected option in this group"
+                                ${selectedCount <= Number(Boolean(option.is_selected)) ? 'disabled' : ''}>Move after last selected</button>
+                        </div>
                         <div class="option-settings">
                             <label><input type="checkbox" name="option_config[${option.id}][is_default]" value="1" ${option.is_default ? 'checked' : ''}> Default</label>
                             <label><input type="checkbox" name="option_config[${option.id}][is_active]" value="1" ${option.is_active ? 'checked' : ''}> Active</label>
@@ -1117,6 +1126,7 @@ HTML;
                             <label>Max Qty<input type="number" min="0" name="option_config[${option.id}][max_qty]" value="${escapeHtml(option.max_qty)}" class="form-control form-control-sm mt-1"></label>
                             <label>Exact Qty<input type="number" min="0" name="option_config[${option.id}][exact_qty]" value="${escapeHtml(option.exact_qty)}" class="form-control form-control-sm mt-1"></label>
                             <label class="option-remark-text">Remark Text<textarea name="option_config[${option.id}][remark_text]" maxlength="2000" rows="2" class="form-control form-control-sm mt-1" placeholder="Shown below this option on the product page">${escapeHtml(option.remark_text)}</textarea></label>
+                            <label class="option-remark-text"><input type="checkbox" name="option_config[${option.id}][save_as_default]" value="1" ${option.save_as_default ? 'checked' : ''}> Use this quantity rule and remark as defaults for new products</label>
                         </div>
                     </div>`;
                 }).join('');
@@ -1332,7 +1342,7 @@ HTML;
                         labelDataAttribute: 'data-summary-field-label-key',
                         choiceDataAttribute: 'data-pdf-price-summary-choice-key',
                         removeClass: 'btn-remove-pdf-price-summary-field',
-                        emptyMessage: 'Select option charges above to include them in the PDF.',
+                        emptyMessage: 'An empty list uses Production charges (price).',
                     };
                 }
                 const isPreview = mode === true || mode === 'preview';
@@ -1886,6 +1896,7 @@ HTML;
                     </header>
                     <div id="${optionsId}" class="option-group-options" ${expanded ? '' : 'hidden'}>
                         ${group.display_type !== 'quantity_input' && group.options.length ? `<div class="mb-2"><button type="button" class="btn btn-sm btn-outline-primary btn-select-all-options" data-group-id="${group.id}">${allSelected ? 'Deselect all' : 'Select all'}</button></div>` : ''}
+                        ${group.options.length && !['quantity_input', 'option_quantity'].includes(group.display_type) ? `<label class="small d-block mb-2"><input type="checkbox" name="save_option_order_defaults[${group.id}]" value="1" ${group.save_order_defaults ? 'checked' : ''}> Use this option order and Default selections for new products</label>` : ''}
                         ${window.OptionGroupPresets.panel(group)}
                         ${optionRows(group)}
                     </div>
@@ -1903,8 +1914,29 @@ HTML;
 
             assigned.addEventListener('click', function (event) {
                 const toggle = event.target.closest('.option-group-toggle');
-                if (!toggle) return;
-                setOptionGroupExpanded(toggle.closest('.option-group-card'), toggle.getAttribute('aria-expanded') !== 'true');
+                if (toggle) {
+                    setOptionGroupExpanded(toggle.closest('.option-group-card'), toggle.getAttribute('aria-expanded') !== 'true');
+                    return;
+                }
+
+                const moveButton = event.target.closest('.btn-move-after-selected');
+                if (!moveButton || moveButton.disabled) return;
+                const row = moveButton.closest('.option-row');
+                const groupId = Number(row.dataset.groupId);
+                const optionId = Number(row.dataset.optionId);
+                captureFormState();
+                const options = groupById(groupId).options.filter(option => Number(option.id) !== optionId);
+                const lastSelected = options.findLastIndex(option => option.is_selected);
+                if (lastSelected === -1) return;
+
+                const orderedIds = options.map(option => Number(option.id));
+                orderedIds.splice(lastSelected + 1, 0, optionId);
+                reorderGroupOptions(groupId, orderedIds);
+                render();
+
+                const movedRow = assigned.querySelector(`.option-row[data-group-id="${groupId}"][data-option-id="${optionId}"]`);
+                movedRow.scrollIntoView({ block: 'center', inline: 'nearest' });
+                movedRow.querySelector('.btn-move-after-selected').focus({ preventScroll: true });
             });
 
             assigned.addEventListener('change', function (event) {
@@ -1914,6 +1946,12 @@ HTML;
                 button.textContent = card.querySelector('input[name^="option_ids["]:not(:checked)')
                     ? 'Select all'
                     : 'Deselect all';
+                const selectedCount = card.querySelectorAll('input[name^="option_ids["]:checked').length;
+                card.querySelectorAll('.btn-move-after-selected').forEach(function (moveButton) {
+                    const row = moveButton.closest('.option-row');
+                    const checked = row.querySelector('input[name^="option_ids["]').checked;
+                    moveButton.disabled = selectedCount <= Number(checked);
+                });
             });
 
             let revealingInvalidOption = false;

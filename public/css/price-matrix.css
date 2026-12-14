@@ -14,6 +14,10 @@
 .price-matrix-options input[type=radio] { position: static; appearance: none; display: inline-block; flex: 0 0 26px; width: 26px; height: 26px; margin: 0; opacity: 1; border: 1px solid #d3d3d3; border-radius: 50%; background: #fff; cursor: pointer; }
 .price-matrix-options input[type=radio]:checked { background: radial-gradient(circle, #f1b522 0 9px, #fff 10px); }
 .price-matrix-options input[type=radio]:focus-visible { outline: 2px solid #409aff; outline-offset: 3px; }
+.price-matrix .price-matrix-group--vertical legend { margin-bottom: 8px; font-weight: 400; }
+.price-matrix-group--vertical .price-matrix-options { flex-direction: column; flex-wrap: nowrap; padding: 6px; }
+.price-matrix-group--vertical .price-matrix-options label { min-width: 0; font-size: 16px; }
+.price-matrix-group--vertical .price-matrix-options label span { min-width: 0; overflow-wrap: anywhere; }
 .price-matrix-scroll { width: 100%; overflow-x: auto; }
 .price-matrix table { width: 100%; min-width: 440px; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
 .price-matrix th, .price-matrix td { border: 1px solid #ccc; padding: 10px 8px; text-align: center; font-weight: 400; }
@@ -30,6 +34,12 @@
 .pm-editor td input { min-width: 90px; }
 .pm-editor-error { color: #b42318; margin: 8px 0; }
 .pm-editor h5 { font-size: 15px; margin-top: 16px; }
+.pm-preview { padding: 10px; margin: 14px 0; border: 1px solid #d8dde2; border-radius: 5px; background: #fff; }
+.pm-column-widths { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-bottom: 10px; }
+.pm-width-field { display: flex; flex: 0 1 160px; flex-direction: column; gap: 4px; min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.pm-width-field input { margin-top: auto; }
+.pm-preview .price-matrix table { min-width: 440px; }
+.pm-preview .price-matrix th, .pm-preview .price-matrix td { padding: 10px 8px; }
 .pm-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
 .pm-dimension { min-width: 0; padding: 12px; border: 1px solid #d8dde2; border-radius: 5px; background: #fff; }
 .pm-dimension > label { display: block; }

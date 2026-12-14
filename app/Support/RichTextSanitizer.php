@@ -429,7 +429,7 @@ class RichTextSanitizer
             return null;
         }
 
-        if ($href === '#option-group-help') {
+        if (preg_match('/^#[A-Za-z][A-Za-z0-9_-]{0,99}$/D', $href)) {
             return $href;
         }
 

@@ -2190,8 +2190,9 @@
 <script src="{{ asset('admin/js/related-blogs-presets.js') }}?v={{ filemtime(public_path('admin/js/related-blogs-presets.js')) }}"></script>
 <script src="{{ asset('admin/js/usage-examples-editor.js') }}?v={{ filemtime(public_path('admin/js/usage-examples-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/product-features-editor.js') }}?v={{ filemtime(public_path('admin/js/product-features-editor.js')) }}"></script>
-<script src="{{ asset('admin/js/product-catalog-editor.js') }}"></script>
+<script src="{{ asset('admin/js/product-catalog-editor.js') }}?v={{ filemtime(public_path('admin/js/product-catalog-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/custom-faq-editor.js') }}"></script>
+<script src="{{ asset('admin/js/faq-accordion-editor.js') }}?v={{ filemtime(public_path('admin/js/faq-accordion-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/x-posts-editor.js') }}?v={{ filemtime(public_path('admin/js/x-posts-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/product-details-price-editor.js') }}?v={{ filemtime(public_path('admin/js/product-details-price-editor.js')) }}"></script>
 <script src="{{ asset('admin/js/text-link-download-editor.js') }}?v={{ filemtime(public_path('admin/js/text-link-download-editor.js')) }}"></script>
@@ -2523,6 +2524,9 @@ document.addEventListener(
             'text_appearance',
             'bubble_color',
             'open_in_modal',
+            'campaign_enabled',
+            'campaign_starts_at',
+            'campaign_ends_at',
             'main_image_action',
             'detail_image_action',
             'show_share',
@@ -2532,6 +2536,12 @@ document.addEventListener(
             'background_color',
             'border_radius',
         ]);
+
+        document.addEventListener('change', function (event) {
+            if (!event.target.matches('[data-image-campaign-toggle]')) return;
+            event.target.closest('[data-image-campaign]')
+                .querySelector('[data-image-campaign-dates]').hidden = !event.target.checked;
+        });
 
         const automaticallyFilledBlockTypes = new Set([
             'price_accordion',
@@ -2838,6 +2848,7 @@ document.addEventListener(
             window.ProductFeaturesEditor.bind(uploadSingleImageFile);
             window.ProductCatalogEditor.bind(uploadSingleImageFile, contentApiBase);
             window.CustomFaqEditor.bind(contentApiBase);
+            window.FaqAccordionEditor.bind();
             window.XPostsEditor.bind();
             window.ProductDetailsPriceEditor.bind(renderCustomTableRuleOptions, (ruleId, quantity) =>
                 resolveCustomTablePrice(customTableRulesById.get(ruleId), quantity, 'unit_inline'));
@@ -3365,6 +3376,33 @@ document.addEventListener(
 
                         </div>
 
+                        <div class="mb-3" data-image-campaign>
+                            <div class="form-check">
+                                <input type="checkbox" id="image-campaign-${escapeHtml(block.id)}"
+                                    class="form-check-input product-field" data-block-id="${escapeHtml(block.id)}"
+                                    data-field="campaign_enabled" data-image-campaign-toggle
+                                    ${blockContent.campaign_enabled ? 'checked' : ''}>
+                                <label class="form-check-label" for="image-campaign-${escapeHtml(block.id)}">Campaign</label>
+                            </div>
+                            <div data-image-campaign-dates ${blockContent.campaign_enabled ? '' : 'hidden'}>
+                                <div class="form-row mt-2">
+                                    <label class="col-sm-6">
+                                        Start date and time
+                                        <input type="datetime-local" class="form-control product-field"
+                                            data-block-id="${escapeHtml(block.id)}" data-field="campaign_starts_at"
+                                            value="${escapeHtml(blockContent.campaign_starts_at ?? '')}">
+                                    </label>
+                                    <label class="col-sm-6">
+                                        End date and time
+                                        <input type="datetime-local" class="form-control product-field"
+                                            data-block-id="${escapeHtml(block.id)}" data-field="campaign_ends_at"
+                                            value="${escapeHtml(blockContent.campaign_ends_at ?? '')}">
+                                    </label>
+                                </div>
+                                <small class="text-muted">Japan Standard Time (JST, UTC+9). The image is visible from the start time until the end time.</small>
+                            </div>
+                        </div>
+
                     `;
 
                     break;
@@ -3812,6 +3850,10 @@ document.addEventListener(
 
                 case 'custom_faq':
                     fields = window.CustomFaqEditor.render(block.id, blockContent, @json(\App\Support\CustomFaqContent::defaults()), @json(\App\Support\CustomFaqContent::icons()), @json(\App\Support\CustomFaqContent::presets()));
+                    break;
+
+                case 'faq_accordion':
+                    fields = window.FaqAccordionEditor.render(block.id, blockContent, @json(\App\Support\FaqAccordionContent::MAX_ITEMS));
                     break;
 
                 case 'x_posts':
@@ -19238,6 +19280,9 @@ document.addEventListener(
             document.querySelectorAll('[data-cf-editor]').forEach(function (editor) {
                 result[editor.dataset.blockId] = window.CustomFaqEditor.collect(editor);
             });
+            document.querySelectorAll('[data-faq-accordion-editor]').forEach(function (editor) {
+                result[editor.dataset.blockId] = window.FaqAccordionEditor.collect(editor);
+            });
             document.querySelectorAll('[data-xp-editor]').forEach(function (editor) {
                 result[editor.dataset.blockId] = window.XPostsEditor.collect(editor);
             });
@@ -20618,6 +20663,7 @@ document.addEventListener(
                 product_features: 'Product Features',
                 product_catalog: 'Product Catalog',
                 custom_faq: 'Custom FAQ',
+                faq_accordion: 'FAQ List',
                 x_posts: 'X Posts',
                 product_anatomy: 'Product Anatomy',
                 gallery_showcase: 'Gallery Showcase',

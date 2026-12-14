@@ -5,7 +5,7 @@
 .shipping-summary-table .shipping-summary-message { background: #fff; white-space: pre-line; border: 0; }
 .shipping-summary-table td.shipping-summary-start, .shipping-summary-table td.shipping-summary-date { padding: 3px; font-family: "I-OTF-UDゴ本文Pro L", sans-serif; font-size: 22px; line-height: 1.6; letter-spacing: -1px; }
 .shipping-summary-table td.shipping-summary-date, .shipping-summary-table .shipping-summary-date strong,
-.shipping-summary-table td.shipping-summary-start, .shipping-summary-table .shipping-summary-start strong { font-weight: 400; }
+.shipping-summary-table td.shipping-summary-start, .shipping-summary-table .shipping-summary-start strong { font-weight: 700; }
 @media (max-width: 575px) {
     .shipping-summary-table td.shipping-summary-start, .shipping-summary-table td.shipping-summary-date { font-size: 17px; padding: 10px 5px; }
     .shipping-summary-table th { font-size: 12px; padding: 5px; overflow-wrap: anywhere; }

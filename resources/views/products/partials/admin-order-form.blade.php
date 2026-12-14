@@ -79,6 +79,15 @@
     #order-form.admin-configured-order-form .configured-price-table td:last-child { text-align: right; white-space: nowrap; }
     #order-form.admin-configured-order-form .configured-summary-image { width: 135px; height: 135px; object-fit: contain; }
     #order-form.admin-configured-order-form .configured-summary-image:not([src]) { visibility: hidden; }
+    #order-form.admin-configured-order-form [data-configured-preview-image][src] {
+        box-sizing: border-box;
+        width: min(135px, calc(100% - 10px));
+        height: auto;
+        margin: 5px;
+        border: 1px solid #d3d3d3;
+        background: #fff;
+        box-shadow: 1px 1px 5px #d3d3d3;
+    }
     /* Match the original rubberstrap progress indicator. */
     #order-form.admin-configured-order-form .configured-step-list ul { display: flex; align-items: flex-start; justify-content: space-around; margin: auto !important; padding: 0; list-style: none; }
     #order-form.admin-configured-order-form .configured-step-list li { position: relative; display: inline-grid; width: 30%; color: #222; text-align: center; cursor: pointer; }
@@ -205,6 +214,14 @@
     #order-form.admin-configured-order-form .configured-image-grid--priced .configured-image-choice input:checked + img { outline: 2px solid #1e90ff; outline-offset: -2px; box-shadow: none; }
     #order-form.admin-configured-order-form .configured-image-grid--priced .configured-option-price { display: block; width: 100%; margin: 0 auto; color: #111; font-size: 14px; line-height: 1.2; text-align: center; white-space: nowrap; }
     #order-form.admin-configured-order-form .configured-image-grid-name { display: block; padding: 0 3px; color: #111; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+    #order-form.admin-configured-order-form .configured-image-grid--large { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
+    #order-form.admin-configured-order-form .configured-image-grid--large .configured-image-choice { width: min(100%, 252px); margin: 0 auto; padding: 0; border: 0; }
+    #order-form.admin-configured-order-form .configured-large-image-card { display: block; overflow: hidden; border: 1px solid #d1d1d1; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .14); }
+    #order-form.admin-configured-order-form .configured-large-image-card .configured-image-grid-name { padding: 8px 4px 5px; border-bottom: 1px solid #f5f5f5; }
+    #order-form.admin-configured-order-form .configured-large-image-card img { width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: contain; }
+    #order-form.admin-configured-order-form .configured-image-choice input:checked + .configured-large-image-card { outline: 2px solid #348bff; outline-offset: -2px; }
+    #order-form.admin-configured-order-form .configured-image-choice input:focus-visible + .configured-large-image-card { outline: 2px solid #005fb8; outline-offset: 2px; }
+    #order-form.admin-configured-order-form .configured-image-grid--large .configured-option-price { display: block; margin-top: 5px; line-height: 1.2; }
     /* Match the original scrollable paper-pattern picker. */
     #order-form.admin-configured-order-form .configured-paper-preview { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; max-height: 380px; overflow-y: auto; scroll-behavior: smooth; }
     #order-form.admin-configured-order-form .configured-paper-preview .configured-image-choice { padding: 0; }
@@ -374,6 +391,11 @@
                 ]))
                 ->sortBy('sort_order')
                 ->values();
+            if ($pdfSummaryFieldRows->isEmpty()) {
+                $pdfSummaryFieldRows = $summaryFields->map(static fn (array $field): array => [
+                    ...$field, 'is_custom' => array_key_exists('content', $field),
+                ]);
+            }
             $confirmSummaryCustomRows = collect($confirmSummaryCustomRows ?? []);
             $confirmSummaryFieldRows = $confirmSummaryFields
                 ->map(static fn (array $field): array => [
@@ -558,8 +580,10 @@
                     @foreach ($step['groups'] as $group)
                         @php
                             $displayType = $group['display_type'];
+                            $groupCode = strtolower((string) ($group['code'] ?? ''));
                             $isColorCardGrid = $displayType === 'color_card_grid';
                             $showImageGridName = $displayType === 'image_grid' && !empty($group['image_grid_show_name']);
+                            $largeImageGrid = $displayType === 'image_grid' && ($group['image_grid_layout'] ?? 'compact') === 'large';
                             $isImageType = in_array($displayType, ['image_card', 'image_grid', 'paper_preview'], true) || $isColorCardGrid;
                             $colorCardColumns = max(1, min(8, (int) ($group['color_card_columns'] ?? 5)));
                             $isRadioList = in_array($displayType, ['radio_list', 'previous_order'], true);
@@ -570,7 +594,8 @@
                             $hasDescriptionHelpLink = preg_match('/<a\b[^>]*\bhref\s*=\s*(["\'])#option-group-help\1/i', (string) ($group['description'] ?? '')) === 1;
                         @endphp
                         <section class="configured-option-group" data-configured-group="{{ $group['id'] }}" data-configured-display-type="{{ $displayType }}" data-configured-group-name="{{ $group['name'] }}"
-                            @if(strtolower((string) ($group['code'] ?? '')) === 'part') data-configured-part-group @endif>
+                            @if($groupCode === 'part') data-configured-part-group @endif
+                            @if($groupCode === 'pedestal') data-configured-pedestal-group @endif>
                             @if ($displayType !== 'paper_preview')
                                 <div class="configured-option-heading">
                                     <h3>{{ $group['name'] }}@if ($group['is_required'])<span class="configured-required" hidden aria-live="polite">必須</span>@endif</h3>
@@ -633,7 +658,13 @@
                                     @endforeach
                                 </div>
                             @elseif ($isImageType)
-                                <div class="configured-image-grid {{ $displayType === 'image_grid' ? 'configured-image-grid--priced' : '' }} {{ $displayType === 'paper_preview' ? 'configured-paper-preview' : '' }} {{ $isColorCardGrid ? 'configured-color-card-grid' : '' }}"
+                                <div @class([
+                                    'configured-image-grid',
+                                    'configured-image-grid--priced' => $displayType === 'image_grid' && !$largeImageGrid,
+                                    'configured-image-grid--large' => $largeImageGrid,
+                                    'configured-paper-preview' => $displayType === 'paper_preview',
+                                    'configured-color-card-grid' => $isColorCardGrid,
+                                ])
                                     @if($isColorCardGrid) style="--color-card-columns: {{ $colorCardColumns }}; --color-card-mobile-columns: {{ min($colorCardColumns, 3) }};" @endif>
                                     @foreach ($group['options'] as $optionIndex => $option)
                                         @php
@@ -645,11 +676,18 @@
                                         @endphp
                                         <div class="configured-option-shell" data-configured-option="{{ $option['id'] }}" data-quantity-rule="{{ $option['quantity_rule'] ?? 'no_limit' }}" data-min-qty="{{ $option['min_qty'] ?? '' }}" data-max-qty="{{ $option['max_qty'] ?? '' }}" data-exact-qty="{{ $option['exact_qty'] ?? '' }}">
                                             <label class="configured-image-choice" for="{{ $inputId }}">
-                                                @if ($showImageGridName && $image !== null)
+                                                @if ($showImageGridName && !$largeImageGrid && $image !== null)
                                                     <span class="configured-image-grid-name">{{ $option['name'] }}</span>
                                                 @endif
                                                 <input id="{{ $inputId }}" type="radio" name="{{ $inputName }}" value="{{ $option['id'] }}" @checked($isChecked) @if ($group['is_required'] && $optionIndex === 0) required @endif data-option-id="{{ $option['id'] }}" data-option-name="{{ $option['name'] }}" data-option-image="{{ $image ?? '' }}" data-option-disabled="{{ !empty($option['is_disabled']) ? '1' : '0' }}">
-                                                @if ($image !== null)
+                                                @if ($largeImageGrid)
+                                                    <span class="configured-large-image-card">
+                                                        <span class="configured-image-grid-name">{{ $option['name'] }}</span>
+                                                        @if ($image !== null)
+                                                            <img src="{{ asset('product-options/'.rawurlencode($image)) }}" alt="" loading="lazy">
+                                                        @endif
+                                                    </span>
+                                                @elseif ($image !== null)
                                                     <img src="{{ asset('product-options/'.rawurlencode($image)) }}" alt="{{ $isColorCardGrid || $showImageGridName ? '' : $option['name'] }}" loading="lazy">
                                                 @elseif ($isColorCardGrid)
                                                     @php
@@ -663,7 +701,7 @@
                                                     @endphp
                                                     <span class="configured-color-card-sample" aria-hidden="true" style="--sample-background: #{{ $hex }}; --sample-text: {{ $sampleText }};">{{ $option['name'] }}</span>
                                                 @endif
-                                                @if ($displayType === 'image_grid' && $image !== null)
+                                                @if ($largeImageGrid || ($displayType === 'image_grid' && $image !== null))
                                                     <span class="configured-option-price" data-configured-option-price="{{ $option['id'] }}">+0円</span>
                                                 @elseif ($displayType !== 'paper_preview' || $image === null)
                                                     <span class="configured-option-name">{{ $option['name'] }}</span>
@@ -871,6 +909,14 @@
             const finalActionButtons = Array.from(orderForm.querySelectorAll('[data-configured-final-action]'));
             const dependencies = @json($orderDependencies ?? []);
             const pricing = @json($orderPricing ?? ['product_rules' => [], 'option_rules' => []]);
+            const discountSchedule = pricing.discount_schedule;
+            const activeDiscountRate = function () {
+                if (!discountSchedule) return pricing.discount_basis_points ?? 0;
+                const seconds = Date.now() / 1000;
+                const started = discountSchedule.starts_at === null || seconds >= discountSchedule.starts_at;
+                const notEnded = discountSchedule.ends_at === null || seconds < discountSchedule.ends_at;
+                return started && notEnded ? discountSchedule.basis_points : 0;
+            };
             const pricesExcludeTax = pricing.price_display_type === 'without_tax';
             const productPriceField = pricesExcludeTax ? 'unit_price' : 'unit_price_with_tax';
             const optionPriceField = pricesExcludeTax ? 'additional_price' : 'additional_price_with_tax';
@@ -882,7 +928,7 @@
                 });
             };
             const estimatePdfUrl = @json(route('products.estimate.pdf', ['productPath' => $product->slug]));
-            const pdfPriceFields = {{ \Illuminate\Support\Js::from($product->pdf_price_summary_fields) }};
+            const pdfPriceFields = {{ \Illuminate\Support\Js::from($product->pdf_price_summary_fields ?: $priceSummaryFields->all()) }};
             const customerDetailsStoreUrl = @json(route($usesCart ? 'cart.add' : 'products.customer.store', ['productPath' => $product->slug]));
             const cartItemId = @json($cartItemId);
             const cartEditing = @json($cartEditId !== null);
@@ -1088,7 +1134,9 @@
                         return input.dataset.optionImage && !input.disabled;
                     });
                 };
-                const previewOption = orderForm.querySelector('[data-configured-part-group] input:checked:not(:disabled)[data-option-name]');
+                const previewGroup = orderForm.querySelector('[data-configured-part-group]')
+                    ?? orderForm.querySelector('[data-configured-pedestal-group]');
+                const previewOption = previewGroup?.querySelector('input:checked:not(:disabled)[data-option-name]');
                 const paperPreviewOption = selectedOptionForDisplayType('paper_preview');
                 const previewName = orderForm.querySelector('[data-configured-preview-name]');
                 const previewImage = orderForm.querySelector('[data-configured-preview-image]');
@@ -1449,7 +1497,7 @@
                     return total + amount;
                 }, 0);
                 const subtotal = productTotal + optionChargeTotal;
-                const discount = 0;
+                const discount = Math.floor(Math.max(0, subtotal) * activeDiscountRate() / 10000);
                 const freeMinimum = pricing.shipping_free_minimum;
                 const productAmountWithTax = pricesExcludeTax ? Math.round(productAmount * 1.1) : productTotal;
                 const shippingFee = freeMinimum != null && productAmountWithTax >= Number(freeMinimum)
@@ -1819,27 +1867,23 @@
                     { label: '商品代金', amount: priceBreakdown.productTotal, kind: 'product', price_type: priceBreakdown.isFixedTotal ? 'per_order' : 'per_piece' },
                     { label: pricesExcludeTax ? '送料(税抜)' : '送料(税込)', amount: priceTotals.shipping, kind: 'shipping' },
                 ];
-                const specificationFields = Array.from(orderForm.querySelectorAll('[data-configured-pdf-summary]'), function (cell, index) {
+                orderForm.querySelectorAll('[data-configured-pdf-summary]').forEach(function (cell, index) {
                     const label = cell.closest('tr')?.querySelector('td:first-child')?.textContent.trim() || '';
                     addField('summary[' + index + '][key]', cell.dataset.configuredPdfSummary || '');
                     addField('summary[' + index + '][label]', label);
                     addField('summary[' + index + '][value]', cell.textContent.trim());
-                    return {
-                        groupId: Number(cell.dataset.configuredSummaryGroup),
-                        optionId: Number(cell.dataset.configuredSummaryOption),
-                        label,
-                    };
                 });
-                const priceFields = pdfPriceFields === null ? specificationFields : pdfPriceFields.map(function (field) {
+                const priceFields = pdfPriceFields.map(function (field) {
                     const [type, id] = field.key.split('-');
                     return {
                         groupId: type === 'group' ? Number(id) : null,
                         optionId: type === 'option' ? Number(id) : null,
                         label: field.label,
+                        priceOptionId: field.price_option_id ?? null,
                     };
                 });
 
-                priceFields.forEach(function ({ groupId, optionId, label }) {
+                priceFields.forEach(function ({ groupId, optionId, label, priceOptionId }) {
                     const option = optionId ? orderForm.querySelector('input[data-option-id="' + optionId + '"]') : null;
                     const group = groupId
                         ? orderForm.querySelector('[data-configured-group="' + groupId + '"]')
@@ -1848,20 +1892,21 @@
 
                     const selectedInputs = Array.from(group.querySelectorAll('input:checked:not(:disabled)[data-option-id]'))
                         .filter(input => !optionId || Number(input.dataset.optionId) === optionId);
-                    if (!selectedInputs.length) return;
+                    const priceOptionIds = priceOptionId === null
+                        ? selectedInputs.map(input => Number(input.dataset.optionId))
+                        : [Number(priceOptionId)];
+                    if (!selectedInputs.length && !priceOptionIds.some(id => priceBreakdown.chargesByPriceType.has(id))) return;
 
                     const useSelectedOptionName = group.dataset.configuredDisplayType === 'paper_preview'
                         || group.hasAttribute('data-configured-part-group');
                     const selectedNames = selectedInputs.map(input => input.dataset.optionName?.trim()).filter(Boolean).join('、');
                     const defaultPriceLabel = optionId || useSelectedOptionName ? selectedNames : group.dataset.configuredGroupName;
-                    const priceLabel = pdfPriceFields === null
-                        ? ((useSelectedOptionName && selectedNames) || label)
-                        : (label || defaultPriceLabel);
+                    const priceLabel = label || defaultPriceLabel || group.dataset.configuredGroupName;
                     if (!priceLabel) return;
 
                     const lines = new Map();
-                    selectedInputs.forEach(function (input) {
-                        priceBreakdown.chargesByPriceType.get(Number(input.dataset.optionId))?.forEach(function (charge, priceType) {
+                    priceOptionIds.forEach(function (id) {
+                        priceBreakdown.chargesByPriceType.get(id)?.forEach(function (charge, priceType) {
                             const line = lines.get(priceType) ?? { amount: 0, unitPrice: 0 };
                             line.amount += charge.amount;
                             line.unitPrice += charge.unitPrice;
@@ -1955,6 +2000,19 @@
             updateDisabledOptionMessages();
             updateSummary();
             updatePricing();
+            if (discountSchedule) {
+                const updateAtDiscountBoundary = function () {
+                    const nextBoundary = [discountSchedule.starts_at, discountSchedule.ends_at]
+                        .find(time => time !== null && time * 1000 > Date.now());
+                    if (nextBoundary === undefined) return;
+                    const delay = Math.min(Math.max(1, nextBoundary * 1000 - Date.now()), 2147483647);
+                    setTimeout(function () {
+                        updatePricing();
+                        updateAtDiscountBoundary();
+                    }, delay);
+                };
+                updateAtDiscountBoundary();
+            }
             showStep(0, false);
         });
     </script>

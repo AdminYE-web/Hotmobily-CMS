@@ -4452,6 +4452,10 @@ document.addEventListener(
                     return contentWrapper(block, `<div style="display:grid;grid-template-columns:repeat(${columns},minmax(0,1fr));gap:16px;">${Array.from({length:columns},(_,i)=>`<div style="border:1px solid #cfd9de;border-radius:16px;padding:16px;background:${dark?'#15202b':'#fff'};color:${dark?'#fff':'#111'};"><strong>𝕏 Customer post ${i+1}</strong><p>Post text and photos are loaded from X.</p><div style="height:100px;background:${dark?'#253341':'#eff3f4'};border-radius:12px;"></div></div>`).join('')}</div><small>Example only. Add post URLs in Product Content.</small>`);
                 }
 
+                case 'faq_accordion':
+                    return contentWrapper(block, `<p><strong style="color:#538dd5">Q &nbsp; Example question</strong></p>
+                        <p><strong style="color:#eb8018">A &nbsp; Short answer</strong> …詳細表示</p>`);
+
                 case 'custom_faq': {
                     const icons = @json(\App\Support\CustomFaqContent::icons());
                     return contentWrapper(block, `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;">${[['cart','ご注文・お見積りについて'],['gem','仕様・品質について'],['pen','Q. データ作成について'],['monitor','完成図シミュレーターについて'],['calendar','納期について'],['card','お支払いについて']].map(([icon,title])=>`<div style="display:flex;align-items:center;gap:10px;border:3px solid #eee;padding:12px;min-height:68px;background:#fff;"><span style="display:inline-flex;flex:none;width:24px;height:24px;">${icons[icon].svg}</span><span>${title}</span></div>`).join('')}</div><small>Configure FAQ titles, icons and links in Product Content.</small>`);
@@ -6418,6 +6422,10 @@ document.addEventListener(
 
                 case 'product_catalog':
                     container.innerHTML = '<div class="alert alert-light border mb-0">Configure filter categories, product cards, prices and columns in <strong>Product Content Editor</strong>.</div>';
+                    break;
+
+                case 'faq_accordion':
+                    container.innerHTML = '<div class="alert alert-light border mb-0">Add questions and answers in <strong>Product Content Editor</strong>. To fold the whole list, place this block inside an Accordion.</div>';
                     break;
 
                 case 'custom_faq':

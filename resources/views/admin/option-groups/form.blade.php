@@ -64,10 +64,17 @@
 
                     @php($isImageGrid = old('display_type', $optionGroup->display_type) === 'image_grid')
                     <fieldset id="image-grid-settings" class="form-group" @if(!$isImageGrid) hidden disabled @endif>
+                        <label for="image_grid_layout">Image grid layout</label>
+                        <select id="image_grid_layout" name="image_grid_layout" class="form-control @error('image_grid_layout') is-invalid @enderror">
+                            <option value="compact" @selected(old('image_grid_layout', $optionGroup->image_grid_layout ?? 'compact') === 'compact')>Compact</option>
+                            <option value="large" @selected(old('image_grid_layout', $optionGroup->image_grid_layout) === 'large')>Large cards (2 per row)</option>
+                        </select>
+                        <small class="form-text text-muted mb-2">Large cards show the option name above the image and the price below.</small>
+                        @error('image_grid_layout')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         <input type="hidden" name="image_grid_show_name" value="0">
                         <div class="custom-control custom-checkbox">
                             <input id="image_grid_show_name" name="image_grid_show_name" type="checkbox" value="1" class="custom-control-input" @checked(old('image_grid_show_name', $optionGroup->image_grid_show_name))>
-                            <label class="custom-control-label" for="image_grid_show_name">Show name above image</label>
+                            <label class="custom-control-label" for="image_grid_show_name">Show name above image in Compact layout</label>
                         </div>
                         @error('image_grid_show_name')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                     </fieldset>

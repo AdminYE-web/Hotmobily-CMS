@@ -1,6 +1,6 @@
 @php
     $grandRows = $cartItems->values()->map(static fn ($item, $index) => [
-        'label' => 'ご注文製品-'.($index + 1), 'value' => $formatAmount($item->quote['subtotal']),
+        'label' => 'ご注文製品-'.($index + 1), 'value' => $formatAmount($item->quote['subtotal'] - $item->quote['discount']),
     ])->all();
     $grandRows[] = ['label' => '送料計', 'value' => $formatAmount($cartItems->sum('quote.shipping'))];
     if ($cartItems->contains(fn ($item) => $item->quote['tax'] !== null)) {
@@ -23,8 +23,8 @@
         $priceRows = collect([$systemPriceRows['product'], ...$item->confirmCharges, $systemPriceRows['subtotal']])
             ->map(static fn ($row) => ['label' => $row['label'], 'value' => $formatAmount($row['amount'])])
             ->values()->all();
-        $priceRows[] = ['label' => 'お値引き', 'value' => $formatAmount(0)];
-        $priceRows[] = ['label' => '値引き後価格', 'value' => $formatAmount($item->quote['subtotal']), 'emphasis' => true];
+        $priceRows[] = ['label' => 'お値引き', 'value' => $formatAmount($item->quote['discount'])];
+        $priceRows[] = ['label' => '値引き後価格', 'value' => $formatAmount($item->quote['subtotal'] - $item->quote['discount']), 'emphasis' => true];
     @endphp
     <section>
         <h3 class="cart-confirm-item-title">ご注文製品-{{ $loop->iteration }}</h3>

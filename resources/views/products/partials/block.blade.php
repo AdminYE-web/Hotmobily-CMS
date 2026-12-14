@@ -52,6 +52,11 @@
             );
 
 
+    if ($type === 'image' && empty($showScheduledImages) && empty($visualEditorPreview)
+        && ! \App\Support\ImageCampaign::isVisible($content)) {
+        return;
+    }
+
     $faqData =
         is_array($faqData ?? null)
             ? $faqData
@@ -388,7 +393,21 @@
                                 $showShare
                             )
 
-                                <p>シェアする</p>
+                                @php
+                                    $shareSubject = 'ホットモバイリーのこの商品を推薦したいと思います';
+                                    $shareUrl = ($product instanceof \App\Models\Product ? $product->canonical_url : null)
+                                        ?: url('/products/'.$product->slug);
+                                    $shareDescription = trim(html_entity_decode(strip_tags((string) ($product->meta_description ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                                    $shareProduct = trim($title) ?: $product->name;
+                                    if ($shareDescription !== '') {
+                                        $shareProduct .= "\r\n".$shareDescription;
+                                    }
+                                    $shareMailto = 'mailto:?'.http_build_query([
+                                        'subject' => $shareSubject,
+                                        'body' => $shareSubject."\r\n\r\n".$shareProduct."\r\n\r\n".'詳細はこちら:'.$shareUrl,
+                                    ], '', '&', PHP_QUERY_RFC3986);
+                                @endphp
+                                <a class="store-product-email-share" href="{{ $shareMailto }}">シェアする</a>
 
 
                                 <a
@@ -1047,6 +1066,13 @@
                             ??
                             ''
                         );
+
+                    if (\App\Support\ProductImportContext::isSourceImage($imageUrl)) {
+                        $imageUrl = \Illuminate\Support\Facades\URL::signedRoute(
+                            'admin.products.import.preview-image',
+                            ['source' => $imageUrl]
+                        );
+                    }
 
                     $imageAlt =
                         (string) (
@@ -1968,6 +1994,13 @@
                                     $article['image_url']
                                     ?? ''
                                 ));
+
+                                if (\App\Support\ProductImportContext::isSourceImage($articleImageUrl)) {
+                                    $articleImageUrl = \Illuminate\Support\Facades\URL::signedRoute(
+                                        'admin.products.import.preview-image',
+                                        ['source' => $articleImageUrl]
+                                    );
+                                }
                             @endphp
 
                             @if($articleTitle !== '' && $articleUrl !== '')
@@ -1997,7 +2030,6 @@
                                     </div>
                                 </div>
 
-                                <div class="store-related-blog-spacer">&nbsp;</div>
                             @endif
                         @endforeach
                     </div>
@@ -3535,21 +3567,6 @@
                             as $faq
                         )
 
-                            @php
-
-                                $faqAnswer = $faq->formattedAnswer();
-
-
-                                $faqAnswerHasHtml =
-                                    preg_match(
-                                        '/<\s*\/?\s*[a-z][^>]*>/i',
-                                        $faqAnswer
-                                    )
-                                    ===
-                                    1;
-
-                            @endphp
-
                             <div
                                 class="
                                     store-product-faq-item
@@ -3579,27 +3596,9 @@
 
 
                                 <div class="store-product-faq-answer">
-
-                                    <div class="store-product-faq-answer-row">
-
-                                        <span
-                                            class="store-product-faq-answer-label"
-                                        >
-                                            A{{ $loop->iteration }}.
-                                        </span>
-
-                                        <div class="store-product-faq-answer-text">
-
-                                            @if($faqAnswerHasHtml)
-                                                {!! $faqAnswer !!}
-                                            @else
-                                                {!! nl2br(e($faqAnswer)) !!}
-                                            @endif
-
-                                        </div>
-
-                                    </div>
-
+                                    <p><span class="store-product-faq-answer-label">A{{ $loop->iteration }}.</span>
+                                        {!! strip_tags($faq->formattedAnswer(), ['a']) !!}
+                                    </p>
                                 </div>
 
                             </div>
@@ -3708,6 +3707,9 @@
                 @include('products.partials.product-features')
             @elseif($type === 'product_catalog')
                 @include('products.partials.product-catalog')
+            @elseif($type === 'faq_accordion')
+                @include('products.partials.faq-accordion', ['faqAccordion' => $content])
+
             @elseif($type === 'custom_faq')
                 @include('products.partials.custom-faq')
             @elseif($type === 'x_posts')

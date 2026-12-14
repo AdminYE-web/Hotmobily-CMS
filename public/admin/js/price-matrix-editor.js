@@ -11,9 +11,13 @@
         {id:'with_tax',label:'With Tax'},
         {id:'without_tax',label:'Without Tax'},
         {id:'both',label:'With Tax + Without Tax (2 lines) — 1,075 / 978(税抜)'},
+        {id:'both_yen',label:'With Tax + Without Tax (2 lines) — 1,075円 / 978円（税抜）'},
     ];
     const formatPrice = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
     const taxMode = state => state.data.tax_display === 'product' ? state.productTaxDisplay : state.data.tax_display;
+    const showsBoth = state => ['both', 'both_yen'].includes(taxMode(state));
+    const withTaxText = (state, amount) => formatPrice.format(amount) + (taxMode(state) === 'both_yen' ? '円' : '');
+    const withoutTaxText = (state, amount) => formatPrice.format(amount) + (taxMode(state) === 'both_yen' ? '円（税抜）' : '(税抜)');
 
     function linkedPrice(state, ruleId, quantity) {
         const rule = state.rules.get(String(ruleId));
@@ -22,8 +26,8 @@
         if (!tier) return {value:'', warning:quantity ? 'No price tier for this quantity' : ''};
         if (tier.max_quantity != null) return {value:'', warning:'Fixed total tiers can be displayed in a Custom Table'};
         const taxDisplay = taxMode(state);
-        if (taxDisplay === 'both' && tier.unit_price_with_tax != null && tier.unit_price != null) {
-            return {value:formatPrice.format(tier.unit_price_with_tax), secondary:formatPrice.format(tier.unit_price)+'(税抜)', warning:''};
+        if (showsBoth(state) && tier.unit_price_with_tax != null && tier.unit_price != null) {
+            return {value:withTaxText(state, tier.unit_price_with_tax), secondary:withoutTaxText(state, tier.unit_price), warning:''};
         }
         const value = tier[taxDisplay === 'without_tax' ? 'unit_price' : 'unit_price_with_tax'];
         return {value:value == null ? '' : String(Number(value)), warning:''};
@@ -45,7 +49,7 @@
         const rule = variant.price_rules?.[size.id];
         const manual = row.prices[size.id] ?? '';
         const price = rule ? linkedPrice(state,rule,row.quantity) : {value:manual,warning:''};
-        const twoLines = taxMode(state) === 'both';
+        const twoLines = showsBoth(state);
         const showLinkedPair = rule && twoLines;
         const showManualPair = !rule && twoLines;
         const withTax = row.prices_with_tax?.[size.id] ?? '';
@@ -105,6 +109,7 @@
             data.variants = data.variants.map(v=>({selections:{delivery:v.delivery_id,print:v.print_id},rows:v.rows}));
         }
         data.option_groups.forEach(group=>{
+            group.display_type ??= 'horizontal';
             if (!group.options.some(o=>o.id===group.default_option)) group.default_option=group.options[0].id;
         });
         for (const key of ['deliveries','prints','delivery_label','print_label','default_delivery','default_print']) delete data[key];
@@ -127,10 +132,18 @@
         root.querySelectorAll('[data-pm-dimension]').forEach(element=>{
             const group=data.option_groups.find(g=>g.id===element.dataset.pmDimension);
             group.label=element.querySelector('[data-pm-group-label]').value;
+            group.display_type=element.querySelector('[data-pm-group-display-type]').value;
             group.options=[...element.querySelectorAll('.pm-option')].map(row=>({id:row.dataset.optionId,label:row.querySelector('[data-pm-label]').value}));
             group.default_option=element.querySelector('input[type=radio]:checked')?.value||group.options[0].id;
         });
-        data.sizes=[...root.querySelectorAll('[data-pm-group="sizes"] .pm-option')].map(row=>({id:row.dataset.optionId,label:row.querySelector('[data-pm-label]').value}));
+        const widthInputs = [...root.querySelectorAll('[data-pm-column-width]')];
+        const widthByColumn = new Map(widthInputs.map(input => [input.dataset.pmColumnWidth, input.value || null]));
+        data.quantity_width_percent = widthInputs[0].value || null;
+        data.sizes=[...root.querySelectorAll('[data-pm-group="sizes"] .pm-option')].map(row=>({
+            id:row.dataset.optionId,
+            label:row.querySelector('[data-pm-label]').value,
+            width_percent:widthByColumn.get(row.dataset.optionId) ?? null,
+        }));
         const variant = activeVariant(state);
         variant.rows=[...root.querySelectorAll('[data-pm-row]')].map(tr=>({
             quantity:tr.querySelector('[data-pm-quantity]').value,
@@ -160,6 +173,48 @@
             <button type="button" class="btn btn-sm btn-outline-danger" data-pm-action="remove-option" title="Remove option" ${items.length===1?'disabled':''}>×</button>
         </div>`).join('')+`<button type="button" class="btn btn-sm btn-outline-secondary" data-pm-action="add-option" ${items.length>=20?'disabled':''}>+ Add option</button>`;
     }
+    function previewTable(state, variant) {
+        const {data} = state;
+        const widths = [data.quantity_width_percent, ...data.sizes.map(size => size.width_percent)];
+        const specified = widths.filter(width => width != null && width !== '').map(Number);
+        const total = specified.reduce((sum, width) => sum + Math.round(width * 100), 0);
+        const hasAuto = specified.length < widths.length;
+        const invalid = specified.some(width => !Number.isFinite(width) || width < 0.01 || width > 100)
+            || (hasAuto ? total >= 10000 : total !== 10000);
+        const widthMessage = invalid
+            ? 'Column widths must add up to 100%. Leave a column blank to share the remaining width.'
+            : '';
+
+        const format = (row, id) => {
+            const ruleId = variant.price_rules?.[id];
+            if (ruleId) {
+                const {value, secondary} = linkedPrice(state, ruleId, row.quantity);
+                return value === '' ? '—' : (secondary ? value + '\n' + secondary : value);
+            }
+            const manual = row.prices[id] ?? '';
+            const withTax = row.prices_with_tax?.[id];
+            if (showsBoth(state) && withTax != null && withTax !== '') {
+                const primary = withTaxText(state, withTax);
+                return manual === '' ? primary : primary + '\n' + withoutTaxText(state, manual);
+            }
+            return manual === '' ? '—' : manual;
+        };
+
+        return `<p class="small text-danger mb-2" role="status" ${invalid ? '' : 'hidden'}>${widthMessage}</p>
+            <div class="price-matrix-scroll"><table>
+                <colgroup>${widths.map(width => !invalid && Number(width) > 0 ? `<col style="width:${Number(width)}%">` : '<col>').join('')}</colgroup>
+                <thead><tr><th scope="col">${esc(data.quantity_label)}</th>${data.sizes.map(size => `<th scope="col">${esc(size.label)}</th>`).join('')}</tr></thead>
+                <tbody>${variant.rows.filter(row => Number(row.quantity) >= 1).map(row => `<tr>
+                    <th scope="row">${esc(row.quantity)}</th>${data.sizes.map(size => `<td>${esc(format(row, size.id))}</td>`).join('')}
+                </tr>`).join('')}</tbody>
+            </table></div>`;
+    }
+    function widthInput(label, key, value) {
+        return `<label class="pm-width-field"><span>${esc(label)} (%)</span>
+            <input type="number" min="0.01" max="100" step="0.01" placeholder="Auto"
+                class="form-control form-control-sm" data-pm-column-width="${esc(key)}" value="${esc(value)}">
+        </label>`;
+    }
     function contents(id) {
         const state=states.get(id),data=state.data,current=activeVariant(state);
         return `<div class="pm-editor-error" role="alert" hidden></div>
@@ -175,6 +230,10 @@
             <small class="d-block text-muted">Create groups such as Delivery, Print, or Material. Radio buttons select the storefront defaults. Up to 12 groups and 20 options per group.</small>
             <div class="pm-dimensions">${data.option_groups.map((group,index)=>`<div class="pm-dimension" data-pm-dimension="${esc(group.id)}">
                 <label>Group label<input class="form-control" data-pm-group-label value="${esc(group.label)}" maxlength="255"></label>
+                <label>Option layout<select class="form-control" data-pm-group-display-type>
+                    <option value="horizontal" ${group.display_type === 'horizontal' ? 'selected' : ''}>Horizontal</option>
+                    <option value="vertical" ${group.display_type === 'vertical' ? 'selected' : ''}>Vertical list</option>
+                </select></label>
                 <div class="pm-editor-toolbar"><button type="button" class="btn btn-sm btn-light" data-pm-action="up-group" ${index===0?'disabled':''}>Move up</button><button type="button" class="btn btn-sm btn-light" data-pm-action="down-group" ${index===data.option_groups.length-1?'disabled':''}>Move down</button><button type="button" class="btn btn-sm btn-outline-danger" data-pm-action="remove-group">Remove group</button></div>
                 ${optionRows(id,group)}
             </div>`).join('')}</div>
@@ -183,6 +242,15 @@
             <div class="pm-editor-toolbar">${data.option_groups.map(group=>`<label class="pm-combination-select">${esc(group.label)}<select class="form-control" data-pm-select="${esc(group.id)}" aria-label="Edit ${esc(group.label)}">${selectOptions(group.options,state.selected[group.id])}</select></label>`).join('')}
                 ${data.option_groups.length?'':'<span>No option groups. Edit the base price table below.</span>'}
                 <label class="pm-combination-select">Copy prices from<select class="form-control" data-pm-copy aria-label="Copy prices from"><option value="">Copy from another combination…</option>${data.variants.map((v,i)=>v===current||!v.rows.length?'':`<option value="${i}">${esc(data.option_groups.map(g=>g.options.find(o=>o.id===v.selections[g.id])?.label).join(' / '))}</option>`).join('')}</select></label><button type="button" class="btn btn-sm btn-outline-secondary" data-pm-action="copy">Copy</button>
+            </div>
+            <div class="pm-preview">
+                <div class="pm-editor-toolbar"><h5 class="m-0">Table preview</h5><button type="button" class="btn btn-sm btn-outline-secondary" data-pm-action="equal-widths">Equal widths</button></div>
+                <small class="d-block text-muted mb-2">Set the storefront column widths as percentages. Auto columns share the remaining space.</small>
+                <div class="pm-column-widths">
+                    ${widthInput((data.quantity_label ?? '').trim() || 'Quantity', '', data.quantity_width_percent)}
+                    ${data.sizes.map(size => widthInput(size.label, size.id, size.width_percent)).join('')}
+                </div>
+                <div class="price-matrix" data-pm-table-preview>${previewTable(state, current)}</div>
             </div>
             <small class="form-text text-muted mb-2">Edit column headings directly in the header row.</small>
             <div class="table-responsive"><table class="table table-bordered mb-2"><thead><tr>
@@ -263,11 +331,16 @@
                     const id=event.target.closest('[data-option-id]').dataset.optionId;
                     root.querySelectorAll('[data-pm-size-label]').forEach(input=>{if(input.dataset.pmSizeLabel===id)input.value=event.target.value;});
                 }
+                if(event.target.matches('[data-pm-column-width], [data-pm-quantity], [data-pm-price], [data-pm-with-tax]')){
+                    const state = states.get(root.dataset.blockId);
+                    pull(root);
+                    root.querySelector('[data-pm-table-preview]').innerHTML = previewTable(state, activeVariant(state));
+                }
             });
             root.addEventListener('change',event=>{
                 const state=states.get(root.dataset.blockId);pull(root);
                 if(event.target.matches('[data-pm-select]')){state.selected[event.target.dataset.pmSelect]=event.target.value;refresh(root);}
-                else if(event.target.matches('[data-pm-label], [data-pm-group-label], [data-pm-price-rule], [data-pm-meta="tax_display"]'))refresh(root);
+                else if(event.target.matches('[data-pm-label], [data-pm-size-label], [data-pm-group-label], [data-pm-price-rule], [data-pm-meta="quantity_label"], [data-pm-meta="tax_display"]'))refresh(root);
             });
             root.addEventListener('click',async event=>{
                 const button=event.target.closest('[data-pm-action]');if(!button||button.disabled)return;
@@ -281,9 +354,12 @@
                         if(data.variants.some(hasContent)&&!confirm('Replace this Price Matrix with the Acrylic reference prices?'))return;
                         button.disabled=true;const response=await fetch('/admin/data/acrylic-price-matrix.json',{headers:{Accept:'application/json'}});
                         if(!response.ok)throw Error('Failed to load Acrylic prices.');state.data=upgrade(await response.json());resetSelection(state);
+                    }else if(action==='equal-widths'){
+                        data.quantity_width_percent = null;
+                        data.sizes.forEach(size=>{ size.width_percent = null; });
                     }else if(action==='add-group'){
                         if(data.option_groups.length>=12)throw Error('Maximum 12 option groups.');
-                        const id=uid(),optionId=uid();data.option_groups.push({id,label:'New group',options:[{id:optionId,label:'New option'}],default_option:optionId});
+                        const id=uid(),optionId=uid();data.option_groups.push({id,label:'New group',display_type:'horizontal',options:[{id:optionId,label:'New option'}],default_option:optionId});
                         data.variants.forEach(v=>v.selections[id]=optionId);state.selected[id]=optionId;
                     }else if(action==='remove-group'){
                         const keep=state.selected[group.id],label=group.options.find(o=>o.id===keep)?.label;

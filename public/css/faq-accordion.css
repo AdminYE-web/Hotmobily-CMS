@@ -1,0 +1,87 @@
+.product-faq-accordion {
+    color: #281600;
+}
+
+.product-faq-accordion summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.product-faq-accordion summary::-webkit-details-marker {
+    display: none;
+}
+
+.product-faq-accordion__item + .product-faq-accordion__item {
+    margin-top: 12px;
+}
+
+.product-faq-accordion__row {
+    display: grid;
+    grid-template-columns: clamp(28px, 5%, 38px) minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    font-family: "Noto Sans JP", sans-serif;
+    font-size: 16px;
+    line-height: 24px;
+    letter-spacing: -.816px;
+}
+
+.product-faq-accordion__question {
+    margin-bottom: 5px;
+    color: #538dd5;
+    font-weight: 700;
+}
+
+.product-faq-accordion__badge {
+    background: #538dd5;
+    color: #fff;
+    text-align: center;
+    font-size: 13.6px;
+    font-weight: 700;
+    line-height: 20px;
+}
+
+.product-faq-accordion__badge--answer {
+    background: #ffc000;
+    color: #281600;
+}
+
+.product-faq-accordion__short {
+    color: #eb8018;
+    font-weight: 700;
+}
+
+.product-faq-accordion__more,
+.product-faq-accordion__less {
+    margin-inline-start: .25em;
+    color: #000;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.product-faq-accordion__less,
+.product-faq-accordion__answer[open] .product-faq-accordion__more {
+    display: none;
+}
+
+.product-faq-accordion__answer[open] .product-faq-accordion__less {
+    display: inline;
+}
+
+.product-faq-accordion__answer > .product-faq-accordion__full {
+    margin-top: 5px;
+}
+
+.product-faq-accordion__full {
+    font-family: IwaUDGoDspPro-Th, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 24px;
+    letter-spacing: .8px;
+}
+
+.product-faq-accordion__full > :last-child {
+    margin-bottom: 0;
+}
+

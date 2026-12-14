@@ -35,6 +35,9 @@ class ProductCatalogContent
         Validator::make($data, [
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:50000'],
+            'banner_image_url' => ['nullable', 'string', 'max:2048', $safeUrl],
+            'banner_url' => ['nullable', 'string', 'max:2048', $safeUrl],
+            'banner_alt' => ['nullable', 'string', 'max:500'],
             'columns' => ['required', 'integer', 'in:2,3,4'],
             'mobile_columns' => ['required', 'integer', 'in:1,2'],
             'appearance' => ['required', 'in:catalog,option_cards'],
@@ -72,6 +75,11 @@ class ProductCatalogContent
         $clean = [];
         foreach (['title', 'empty_label', 'default_category'] as $field) $clean[$field] = trim($data[$field] ?? '');
         $clean['description'] = (new RichTextSanitizer)->sanitize($data['description'] ?? '') ?? '';
+        foreach (['banner_image_url', 'banner_url', 'banner_alt'] as $field) {
+            if (isset($data[$field])) {
+                $clean[$field] = trim($data[$field]);
+            }
+        }
         $clean['columns'] = (int) $data['columns'];
         $clean['mobile_columns'] = (int) $data['mobile_columns'];
         $clean['appearance'] = $data['appearance'];

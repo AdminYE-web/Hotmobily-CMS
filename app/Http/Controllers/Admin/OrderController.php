@@ -660,6 +660,35 @@ XML);
             'admin_order_detail_price_summary_option_id'
         );
 
+        $usesDetailedSummary = $summaryFields === $buildFields(
+            'show_in_order_summary',
+            'summary_sort_order',
+            'summary_label'
+        );
+        $usesProductionCharges = $priceFields === $buildFields(
+            'show_in_price_summary',
+            'price_summary_sort_order',
+            'price_summary_label',
+            'price_summary_option_id'
+        );
+        $payload = $submission->payload ?? [];
+        if ($usesDetailedSummary && is_array($payload['order_summary'] ?? null)) {
+            $summaryRows = array_values($payload['order_summary']);
+        }
+        if ($usesDetailedSummary) {
+            $customFields = \App\Support\OrderSummaryFields::detailedPreviewRows($product->preview_summary_custom_rows ?? [])
+                ->map(static fn (array $row): array => [
+                    'key' => $row['key'],
+                    'label' => $row['label'],
+                    'sort_order' => $row['sort_order'],
+                    'source_key' => null,
+                ]);
+            $summaryFields = collect($summaryFields)->concat($customFields)->sortBy('sort_order')->values()->all();
+        }
+        if ($usesProductionCharges && is_array($payload['price_rows'] ?? null)) {
+            $priceRows = array_values($payload['price_rows']);
+        }
+
         return [
             'summary' => $this->filterConfiguredSnapshotRows($summaryRows, $summaryFields, false),
             'price' => $this->filterConfiguredSnapshotRows($priceRows, $priceFields, true),

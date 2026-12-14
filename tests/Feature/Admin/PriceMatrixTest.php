@@ -226,9 +226,16 @@ class PriceMatrixTest extends TestCase
         $extra['rows'][0]['prices']['size50'] = '1234';
         $data['variants'][] = $extra;
         $data['option_groups'] = array_reverse($data['option_groups']);
+        $data['option_groups'][0]['display_type'] = 'vertical';
+        $data['quantity_width_percent'] = '25';
+        $data['sizes'][0]['width_percent'] = '40';
         $url = '/api/v1/admin/products/'.$product->id.'/page';
         $this->putJson($url, ['blocks' => ['matrix1' => $data, 'matrix2' => $data]])->assertOk();
         $this->getJson($url)->assertOk()->assertJsonPath('data.content.blocks.matrix1.option_groups.0.id', 'group4')
+            ->assertJsonPath('data.content.blocks.matrix1.option_groups.0.display_type', 'vertical')
+            ->assertJsonPath('data.content.blocks.matrix1.option_groups.1.display_type', 'horizontal')
+            ->assertJsonPath('data.content.blocks.matrix1.quantity_width_percent', '25')
+            ->assertJsonPath('data.content.blocks.matrix1.sizes.0.width_percent', '40')
             ->assertJsonPath('data.content.blocks.matrix1.variants.4.selections.group2', 'premium')
             ->assertJsonPath('data.content.blocks.matrix1.variants.4.rows.0.prices.size50', '1234');
         $this->postJson($url.'/publish')->assertOk();
@@ -238,10 +245,23 @@ class PriceMatrixTest extends TestCase
         $snapshot = app(\App\Http\Controllers\Api\V1\Admin\ProductPageController::class)->sanitizePreviewContent($this->layout(), ['matrix1' => $data]);
         $this->assertSame($saved, $snapshot['matrix1']);
         $html = view('products.partials.price-matrix', ['content' => $saved, 'blockId' => 'dynamic'])->render();
-        $this->assertSame(5, substr_count($html, '<fieldset>'));
+        $this->assertSame(1, substr_count($html, '<fieldset class="price-matrix-group--vertical">'));
+        $this->assertSame(4, substr_count($html, '<fieldset class="price-matrix-group--horizontal">'));
         $this->assertStringContainsString('data-pm-choice="group4"', $html);
         $this->assertStringContainsString('<td>990</td>', $html);
+        $this->assertStringContainsString('style="width: 25%"', $html);
+        $this->assertStringContainsString('style="width: 40%"', $html);
         $this->assertCount(5, $saved['variants']);
+    }
+
+    public function test_column_widths_leave_room_for_automatic_columns(): void
+    {
+        $data = $this->dynamicMatrix();
+        $data['quantity_width_percent'] = 55;
+        $data['sizes'][0]['width_percent'] = 45;
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        PriceMatrixContent::normalize($data);
     }
 
     public function test_dynamic_groups_support_zero_or_one_group_and_scope_option_ids(): void
@@ -258,7 +278,7 @@ class PriceMatrixTest extends TestCase
             $this->assertSame('0', $clean['variants'][0]['rows'][0]['prices']['size50']);
             $this->assertNull($clean['variants'][0]['rows'][0]['prices']['size75']);
             $html = view('products.partials.price-matrix', ['content' => $clean, 'blockId' => 'simple'])->render();
-            $this->assertSame($count, substr_count($html, '<fieldset>'));
+            $this->assertSame($count, substr_count($html, '<fieldset class="price-matrix-group--horizontal">'));
             $this->assertStringContainsString('<td>0</td>', $html);
         }
         $data = $this->dynamicMatrix(4);

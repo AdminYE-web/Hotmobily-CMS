@@ -390,6 +390,22 @@
                     <small class="form-text text-muted">Applied per piece when calculating an order or estimate. Enter 0 for no surcharge.</small>
                 </div>
                 <div class="form-group">
+                    <label for="product-discount-percent">Product discount (%)</label>
+                    <input id="product-discount-percent" type="number" min="0" max="100" step="0.01" value="0" class="form-control">
+                    <small class="form-text text-muted">Applies to the subtotal, including option charges, before shipping. Enter 0 for no discount.</small>
+                    <div class="form-row mt-2">
+                        <div class="col-sm-6">
+                            <label for="product-discount-starts-at">Discount start (optional)</label>
+                            <input id="product-discount-starts-at" type="datetime-local" class="form-control">
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="product-discount-ends-at">Discount end (optional)</label>
+                            <input id="product-discount-ends-at" type="datetime-local" class="form-control">
+                        </div>
+                    </div>
+                    <small class="form-text text-muted">Japan Standard Time (JST, UTC+9). Leave both blank for an ongoing discount.</small>
+                </div>
+                <div class="form-group">
 
                     <label for="product-price-display-type">
                         Price Display
@@ -1942,6 +1958,9 @@ function encodeProductPath(
 
                 document.getElementById('product-shipping-fee').value = product.shipping_fee ?? 800;
                 document.getElementById('product-unit-surcharge').value = product.unit_surcharge ?? 0;
+                document.getElementById('product-discount-percent').value = product.discount_percent ?? 0;
+                document.getElementById('product-discount-starts-at').value = product.discount_starts_at ?? '';
+                document.getElementById('product-discount-ends-at').value = product.discount_ends_at ?? '';
                 document.getElementById('product-order-flow').value = product.order_flow ?? 'direct';
                 document.getElementById('product-shipping-fee-with-tax').value = Math.round((product.shipping_fee ?? 800) * 1.1);
                 document.getElementById('product-shipping-free-minimum').value = product.shipping_free_minimum ?? '';
@@ -2305,6 +2324,9 @@ function encodeProductPath(
 
                         shipping_fee: Number(document.getElementById('product-shipping-fee').value),
                         unit_surcharge: Number(document.getElementById('product-unit-surcharge').value),
+                        discount_percent: Number(document.getElementById('product-discount-percent').value),
+                        discount_starts_at: document.getElementById('product-discount-starts-at').value || null,
+                        discount_ends_at: document.getElementById('product-discount-ends-at').value || null,
                         shipping_free_minimum: document.getElementById('product-shipping-free-minimum').value === ''
                             ? null : Number(document.getElementById('product-shipping-free-minimum').value),
 
@@ -2747,6 +2769,9 @@ function encodeProductPath(
 
             document.getElementById('product-shipping-fee').value = 800;
             document.getElementById('product-unit-surcharge').value = 0;
+            document.getElementById('product-discount-percent').value = 0;
+            document.getElementById('product-discount-starts-at').value = '';
+            document.getElementById('product-discount-ends-at').value = '';
             document.getElementById('product-order-flow').value = 'direct';
             document.getElementById('product-shipping-fee-with-tax').value = 880;
             document.getElementById('product-shipping-free-minimum').value = 11000;

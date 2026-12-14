@@ -50,7 +50,9 @@ class ProductUrlImportController extends Controller
                 ->withOptions($this->transferLimit(4000000));
             $html = $client->get($source);
             if ($html->notFound() || $html->redirect()) {
-                $source = str_ends_with($source, '/') ? rtrim($source, '/') : $source.'/';
+                $source = str_ends_with(strtolower($source), '.php')
+                    ? substr($source, 0, -4)
+                    : (str_ends_with($source, '/') ? rtrim($source, '/') : $source.'/');
                 $html = $client->get($source);
             }
             if (! $html->successful() || ! str_starts_with(strtolower($html->header('Content-Type') ?? ''), 'text/html')) {
@@ -66,7 +68,10 @@ class ProductUrlImportController extends Controller
 
         $buttonPreset = ButtonGroupPreset::where('name', 'save1')->first()?->content_json;
         $headingPreset = HeadingPreset::where('name', 'simple')->first()?->content_json;
-        $draft = $parser->parse($body, $source, $buttonPreset, $headingPreset);
+        $path = $parser::productPath($source);
+        $omamoriPrices = $path === $parser::OMAMORI_PATH ? $this->omamoriPrices() : [];
+        $dioramaPrices = $path === $parser::DIORAMA_PATH ? $this->dioramaPrices() : [];
+        $draft = $parser->parse($body, $source, $buttonPreset, $headingPreset, $omamoriPrices, $dioramaPrices);
         $draft['source'] = $source;
         // Verify the same rules used by Create Draft before offering its preview.
         $this->validateDraft($draft, $pages, $layouts);
@@ -228,6 +233,87 @@ class ProductUrlImportController extends Controller
                 }
             },
         ];
+    }
+
+    private function omamoriPrices(): array
+    {
+        $options = ProductUrlImportParser::OMAMORI_PRICE_OPTIONS;
+        $combinations = [];
+        foreach ($options['delivery'] as $delivery) {
+            foreach ($options['screen'] as $screen) {
+                $combinations['delivery-'.$delivery.'|screen-'.$screen] = ['delivery' => $delivery, 'screen' => $screen];
+            }
+        }
+
+        return $this->sourcePriceRows('ajax_price_table_omamori.php', $combinations, ['size50']);
+    }
+
+    private function dioramaPrices(): array
+    {
+        return $this->sourcePriceRows('ajax_price_table_diorama.php', [
+            'screen-1' => ['screen' => 1],
+            'screen-2' => ['screen' => 2],
+        ], ProductUrlImportParser::DIORAMA_PRICE_SIZES);
+    }
+
+    private function sourcePriceRows(string $endpoint, array $combinations, array $sizes): array
+    {
+        $transfer = $this->transferLimit(100000);
+        try {
+            $responses = Http::pool(static function (Pool $pool) use ($endpoint, $combinations, $transfer): array {
+                $requests = [];
+                foreach ($combinations as $key => $parameters) {
+                    $requests[] = $pool->as($key)->asForm()->connectTimeout(3)->timeout(6)->withoutRedirecting()
+                        ->withOptions($transfer)
+                        ->post('https://hotmobily.jp/products/acrylic/'.$endpoint, $parameters);
+                }
+
+                return $requests;
+            });
+        } catch (Throwable) {
+            return [];
+        }
+
+        $variants = [];
+        foreach ($responses as $key => $response) {
+            if (! $response instanceof Response || ! $response->successful() || $response->json('status') !== 200) {
+                continue;
+            }
+            $data = $response->json('rows');
+            if (! is_array($data) || count($data) > 100) {
+                continue;
+            }
+            $rows = [];
+            foreach ($data as $row) {
+                $quantity = $row['qty'] ?? null;
+                if (! is_int($quantity) || $quantity < 1 || $quantity > 1000000 || isset($rows[$quantity])) {
+                    continue;
+                }
+                $prices = $pricesWithTax = [];
+                foreach ($sizes as $size) {
+                    $price = $row[$size] ?? null;
+                    if (! is_int($price) || $price < 0 || $price > 900000000) {
+                        continue;
+                    }
+                    $withTax = $row[$size.'_inc'] ?? intdiv($price * 110, 100);
+                    if (is_int($withTax) && $withTax >= 0 && $withTax <= 999999999) {
+                        $prices[$size] = (string) $price;
+                        $pricesWithTax[$size] = (string) $withTax;
+                    }
+                }
+                if ($prices === []) {
+                    continue;
+                }
+                $rows[$quantity] = [
+                    'quantity' => $quantity,
+                    'prices' => $prices,
+                    'prices_with_tax' => $pricesWithTax,
+                ];
+            }
+            $variants[$key] = array_values($rows);
+        }
+
+        return $variants;
     }
 
     private function downloadImages(array $urls, string $folder): array

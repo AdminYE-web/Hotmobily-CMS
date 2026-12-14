@@ -615,11 +615,16 @@ class ProductOptionManagerController extends Controller
                 }
             })
             ->orderBy('group_name')
-            ->get()
-            ->map(static function (OptionGroup $group) use ($selectedOptionSettings): array {
+            ->get();
+
+        $useNewProductDefaults = $assignments->isEmpty() && $steps->isEmpty();
+
+        $optionGroups = $optionGroups->map(static function (OptionGroup $group) use ($selectedOptionSettings, $useNewProductDefaults): array {
                 $settings = $selectedOptionSettings[$group->id] ?? null;
                 $storedOptions = $settings['items'] ?? [];
-                $storedOptionOrder = $settings['option_order'] ?? [];
+                $groupDefaults = $settings === null ? ($group->new_product_defaults ?? []) : [];
+                $storedOptionOrder = $settings['option_order'] ?? $groupDefaults['option_order'] ?? [];
+                $defaultOptionLookup = array_fill_keys($groupDefaults['default_option_ids'] ?? [], true);
                 $isConfigured = $settings['configured'] ?? false;
                 $storedOrderLookup = array_flip($storedOptionOrder);
                 $orderedOptions = $group->productOptions
@@ -675,8 +680,10 @@ class ProductOptionManagerController extends Controller
                     'confirm_summary_label' => $settings['confirm_summary_label'] ?? null,
                     'confirm_summary_sort_order' => (int) ($settings['confirm_summary_sort_order'] ?? 0),
                     'is_active' => $group->is_active,
-                    'options' => $orderedOptions->map(static function (ProductOption $option) use ($isConfigured, $storedOptions): array {
+                    'save_order_defaults' => (bool) old('save_option_order_defaults.'.$group->id, false),
+                    'options' => $orderedOptions->map(static function (ProductOption $option) use ($isConfigured, $storedOptions, $useNewProductDefaults, $defaultOptionLookup): array {
                         $item = $storedOptions[$option->id] ?? null;
+                        $initial = $item ?? ($useNewProductDefaults ? ($option->new_product_defaults ?? []) : []);
 
                         return [
                             'id' => $option->id,
@@ -689,13 +696,14 @@ class ProductOptionManagerController extends Controller
                                 ? asset('product-options/'.rawurlencode($option->option_images[0]))
                                 : null,
                             'is_selected' => !$isConfigured || $item !== null,
-                            'is_default' => $item['is_default'] ?? false,
+                            'is_default' => $item['is_default'] ?? isset($defaultOptionLookup[$option->id]),
                             'is_active' => $item['is_active'] ?? true,
-                            'quantity_rule' => $item['quantity_rule'] ?? 'no_limit',
-                            'min_qty' => $item['min_qty'] ?? null,
-                            'max_qty' => $item['max_qty'] ?? null,
-                            'exact_qty' => $item['exact_qty'] ?? null,
-                            'remark_text' => $item['remark_text'] ?? '',
+                            'quantity_rule' => old('option_config.'.$option->id.'.quantity_rule', $initial['quantity_rule'] ?? 'no_limit'),
+                            'min_qty' => old('option_config.'.$option->id.'.min_qty', $initial['min_qty'] ?? null),
+                            'max_qty' => old('option_config.'.$option->id.'.max_qty', $initial['max_qty'] ?? null),
+                            'exact_qty' => old('option_config.'.$option->id.'.exact_qty', $initial['exact_qty'] ?? null),
+                            'remark_text' => old('option_config.'.$option->id.'.remark_text', $initial['remark_text'] ?? ''),
+                            'save_as_default' => (bool) old('option_config.'.$option->id.'.save_as_default', false),
                             'show_in_order_summary' => (bool) ($item['show_in_order_summary'] ?? false),
                             'summary_label' => $item['summary_label'] ?? null,
                             'summary_sort_order' => (int) ($item['summary_sort_order'] ?? 0),
@@ -804,6 +812,25 @@ class ProductOptionManagerController extends Controller
         return [array_map('array_keys', $aliases), $defaults];
     }
 
+    private function inheritDetailedCustomRows(array $keys, array $rows, string $prefix): array
+    {
+        $customRows = [];
+        foreach ($keys as $index => $key) {
+            if (! str_starts_with($key, 'preview-custom-') || ! isset($rows[$key])) {
+                continue;
+            }
+            $row = $rows[$key];
+            $key = $prefix.'-new-'.substr($key, strlen('preview-custom-'));
+            $keys[$index] = $key;
+            $customRows[$key] = [
+                'label' => trim((string) ($row['label'] ?? '')),
+                'content' => trim((string) ($row['content'] ?? '')),
+            ];
+        }
+
+        return [$keys, $customRows];
+    }
+
     public function update(Request $request, Product $product): RedirectResponse
     {
         if ($request->exists('settings_payload')) {
@@ -882,7 +909,7 @@ class ProductOptionManagerController extends Controller
             'price_summary_field_labels.*' => ['nullable', 'string', 'max:255'],
             'price_summary_sources' => ['nullable', 'array'],
             'price_summary_sources.*' => ['nullable', 'integer', 'exists:product_options,id'],
-            'pdf_price_summary_mode' => ['nullable', 'in:specification,custom'],
+            'pdf_price_summary_mode' => ['nullable', 'in:specification,order_summary,custom'],
             'pdf_price_summary_field_keys' => ['nullable', 'array', 'max:98'],
             'pdf_price_summary_field_keys.*' => ['string', 'distinct', 'regex:/^(option|group)-[0-9]+$/D'],
             'pdf_price_summary_field_labels' => ['nullable', 'array'],
@@ -947,9 +974,12 @@ class ProductOptionManagerController extends Controller
             'option_ids' => ['nullable', 'array'],
             'option_ids.*' => ['nullable', 'array'],
             'option_ids.*.*' => ['integer', 'distinct', 'exists:product_options,id'],
+            'save_option_order_defaults' => ['nullable', 'array'],
+            'save_option_order_defaults.*' => ['boolean'],
             'option_config' => ['nullable', 'array'],
             'option_config.*.is_default' => ['nullable', 'boolean'],
             'option_config.*.is_active' => ['nullable', 'boolean'],
+            'option_config.*.save_as_default' => ['nullable', 'boolean'],
             'option_config.*.quantity_rule' => ['nullable', 'in:no_limit,minimum_only,maximum_only,exact_quantity_only,min_max_range'],
             'option_config.*.min_qty' => ['nullable', 'integer', 'min:0'],
             'option_config.*.max_qty' => ['nullable', 'integer', 'min:0'],
@@ -1056,7 +1086,8 @@ class ProductOptionManagerController extends Controller
             ])
             ->all();
 
-        $hasConfirmPriceSummaryFieldSettings = (bool) ($data['confirm_price_summary_field_keys_present'] ?? false);
+        $hasConfirmPriceSummaryFieldSettings = ! empty($data['confirm_price_summary_field_keys_present'])
+            && ! empty($data['confirm_price_summary_field_keys']);
         $confirmPriceSummaryFieldKeys = collect($data['confirm_price_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1075,13 +1106,14 @@ class ProductOptionManagerController extends Controller
         if (! $hasConfirmPriceSummaryFieldSettings) {
             $confirmPriceSummaryFieldLabels = $priceSummaryFieldLabels;
         }
-        $confirmPriceSummarySources = collect($data['confirm_price_summary_sources'] ?? [])
+        $confirmPriceSummarySources = ! $hasConfirmPriceSummaryFieldSettings ? $priceSummarySources : collect($data['confirm_price_summary_sources'] ?? [])
             ->mapWithKeys(static fn ($sourceOptionId, $fieldKey): array => [
                 (string) $fieldKey => trim((string) $sourceOptionId) === '' ? null : (int) $sourceOptionId,
             ])
             ->all();
 
-        $hasPdfSummaryFieldSettings = (bool) ($data['pdf_summary_field_keys_present'] ?? false);
+        $hasPdfSummaryFieldSettings = ! empty($data['pdf_summary_field_keys_present'])
+            && ! empty($data['pdf_summary_field_keys']);
         $pdfSummaryFieldKeys = collect($data['pdf_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1107,6 +1139,11 @@ class ProductOptionManagerController extends Controller
                 ],
             ])
             ->all();
+        if (! $hasPdfSummaryFieldSettings) {
+            [$pdfSummaryFieldKeys, $pdfSummaryCustomRowPayload] = $this->inheritDetailedCustomRows(
+                $pdfSummaryFieldKeys, $data['preview_summary_custom_rows'] ?? [], 'custom'
+            );
+        }
         $existingPdfSummaryCustomRows = Schema::hasTable('product_pdf_summary_custom_rows')
             ? ProductPdfSummaryCustomRow::query()
                 ->where('product_id', $product->id)
@@ -1127,7 +1164,8 @@ class ProductOptionManagerController extends Controller
             ->all();
         $pdfSummaryFieldOrderLookup = array_flip($pdfSummaryFieldKeys);
 
-        $hasConfirmSummaryFieldSettings = (bool) ($data['confirm_summary_field_keys_present'] ?? false);
+        $hasConfirmSummaryFieldSettings = ! empty($data['confirm_summary_field_keys_present'])
+            && ! empty($data['confirm_summary_field_keys']);
         $confirmSummaryFieldKeys = collect($data['confirm_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1153,6 +1191,11 @@ class ProductOptionManagerController extends Controller
                 ],
             ])
             ->all();
+        if (! $hasConfirmSummaryFieldSettings) {
+            [$confirmSummaryFieldKeys, $confirmSummaryCustomRowPayload] = $this->inheritDetailedCustomRows(
+                $confirmSummaryFieldKeys, $data['preview_summary_custom_rows'] ?? [], 'confirm-custom'
+            );
+        }
         $existingConfirmSummaryCustomRows = Schema::hasTable('product_confirm_summary_custom_rows')
             ? ProductConfirmSummaryCustomRow::query()
                 ->where('product_id', $product->id)
@@ -1173,7 +1216,8 @@ class ProductOptionManagerController extends Controller
             ->all();
         $confirmSummaryFieldOrderLookup = array_flip($confirmSummaryFieldKeys);
 
-        $hasCompleteSummaryFieldSettings = (bool) ($data['complete_summary_field_keys_present'] ?? false);
+        $hasCompleteSummaryFieldSettings = ! empty($data['complete_summary_field_keys_present'])
+            && ! empty($data['complete_summary_field_keys']);
         $completeSummaryFieldKeys = collect($data['complete_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1181,7 +1225,7 @@ class ProductOptionManagerController extends Controller
             ->values()
             ->all();
         if (! $hasCompleteSummaryFieldSettings) {
-            $completeSummaryFieldKeys = $confirmSummaryFieldKeys;
+            $completeSummaryFieldKeys = $summaryFieldKeys;
         }
         $completeSummaryFieldLabels = collect($data['complete_summary_field_labels'] ?? [])
             ->mapWithKeys(static fn ($label, $fieldKey): array => [
@@ -1189,7 +1233,7 @@ class ProductOptionManagerController extends Controller
             ])
             ->all();
         if (! $hasCompleteSummaryFieldSettings) {
-            $completeSummaryFieldLabels = $confirmSummaryFieldLabels;
+            $completeSummaryFieldLabels = $summaryFieldLabels;
         }
         $completeSummaryCustomRowPayload = collect($data['complete_summary_custom_rows'] ?? [])
             ->mapWithKeys(static fn (array $row, $fieldKey): array => [
@@ -1199,6 +1243,11 @@ class ProductOptionManagerController extends Controller
                 ],
             ])
             ->all();
+        if (! $hasCompleteSummaryFieldSettings) {
+            [$completeSummaryFieldKeys, $completeSummaryCustomRowPayload] = $this->inheritDetailedCustomRows(
+                $completeSummaryFieldKeys, $data['preview_summary_custom_rows'] ?? [], 'complete-custom'
+            );
+        }
         $existingCompleteSummaryCustomRows = Schema::hasTable('product_complete_summary_custom_rows')
             ? ProductCompleteSummaryCustomRow::query()
                 ->where('product_id', $product->id)
@@ -1219,7 +1268,8 @@ class ProductOptionManagerController extends Controller
             ->all();
         $completeSummaryFieldOrderLookup = array_flip($completeSummaryFieldKeys);
 
-        $hasCompletePriceSummaryFieldSettings = (bool) ($data['complete_price_summary_field_keys_present'] ?? false);
+        $hasCompletePriceSummaryFieldSettings = ! empty($data['complete_price_summary_field_keys_present'])
+            && ! empty($data['complete_price_summary_field_keys']);
         $completePriceSummaryFieldKeys = collect($data['complete_price_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1227,7 +1277,7 @@ class ProductOptionManagerController extends Controller
             ->values()
             ->all();
         if (! $hasCompletePriceSummaryFieldSettings) {
-            $completePriceSummaryFieldKeys = $confirmPriceSummaryFieldKeys;
+            $completePriceSummaryFieldKeys = $priceSummaryFieldKeys;
         }
         $completePriceSummaryFieldOrderLookup = array_flip($completePriceSummaryFieldKeys);
         $completePriceSummaryFieldLabels = collect($data['complete_price_summary_field_labels'] ?? [])
@@ -1236,15 +1286,16 @@ class ProductOptionManagerController extends Controller
             ])
             ->all();
         if (! $hasCompletePriceSummaryFieldSettings) {
-            $completePriceSummaryFieldLabels = $confirmPriceSummaryFieldLabels;
+            $completePriceSummaryFieldLabels = $priceSummaryFieldLabels;
         }
-        $completePriceSummarySources = collect($data['complete_price_summary_sources'] ?? [])
+        $completePriceSummarySources = ! $hasCompletePriceSummaryFieldSettings ? $priceSummarySources : collect($data['complete_price_summary_sources'] ?? [])
             ->mapWithKeys(static fn ($sourceOptionId, $fieldKey): array => [
                 (string) $fieldKey => trim((string) $sourceOptionId) === '' ? null : (int) $sourceOptionId,
             ])
             ->all();
 
-        $hasAdminOrderDetailSummaryFieldSettings = (bool) ($data['admin_order_detail_summary_field_keys_present'] ?? false);
+        $hasAdminOrderDetailSummaryFieldSettings = ! empty($data['admin_order_detail_summary_field_keys_present'])
+            && ! empty($data['admin_order_detail_summary_field_keys']);
         $adminOrderDetailSummaryFieldKeys = collect($data['admin_order_detail_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1252,7 +1303,7 @@ class ProductOptionManagerController extends Controller
             ->values()
             ->all();
         if (! $hasAdminOrderDetailSummaryFieldSettings) {
-            $adminOrderDetailSummaryFieldKeys = $completeSummaryFieldKeys;
+            $adminOrderDetailSummaryFieldKeys = $summaryFieldKeys;
         }
         $adminOrderDetailSummaryFieldOrderLookup = array_flip($adminOrderDetailSummaryFieldKeys);
         $adminOrderDetailSummaryFieldLabels = collect($data['admin_order_detail_summary_field_labels'] ?? [])
@@ -1261,10 +1312,11 @@ class ProductOptionManagerController extends Controller
             ])
             ->all();
         if (! $hasAdminOrderDetailSummaryFieldSettings) {
-            $adminOrderDetailSummaryFieldLabels = $completeSummaryFieldLabels;
+            $adminOrderDetailSummaryFieldLabels = $summaryFieldLabels;
         }
 
-        $hasAdminOrderDetailPriceSummaryFieldSettings = (bool) ($data['admin_order_detail_price_summary_field_keys_present'] ?? false);
+        $hasAdminOrderDetailPriceSummaryFieldSettings = ! empty($data['admin_order_detail_price_summary_field_keys_present'])
+            && ! empty($data['admin_order_detail_price_summary_field_keys']);
         $adminOrderDetailPriceSummaryFieldKeys = collect($data['admin_order_detail_price_summary_field_keys'] ?? [])
             ->map(static fn ($key): string => trim((string) $key))
             ->filter()
@@ -1272,7 +1324,7 @@ class ProductOptionManagerController extends Controller
             ->values()
             ->all();
         if (! $hasAdminOrderDetailPriceSummaryFieldSettings) {
-            $adminOrderDetailPriceSummaryFieldKeys = $completePriceSummaryFieldKeys;
+            $adminOrderDetailPriceSummaryFieldKeys = $priceSummaryFieldKeys;
         }
         $adminOrderDetailPriceSummaryFieldOrderLookup = array_flip($adminOrderDetailPriceSummaryFieldKeys);
         $adminOrderDetailPriceSummaryFieldLabels = collect($data['admin_order_detail_price_summary_field_labels'] ?? [])
@@ -1281,9 +1333,9 @@ class ProductOptionManagerController extends Controller
             ])
             ->all();
         if (! $hasAdminOrderDetailPriceSummaryFieldSettings) {
-            $adminOrderDetailPriceSummaryFieldLabels = $completePriceSummaryFieldLabels;
+            $adminOrderDetailPriceSummaryFieldLabels = $priceSummaryFieldLabels;
         }
-        $adminOrderDetailPriceSummarySources = collect($data['admin_order_detail_price_summary_sources'] ?? [])
+        $adminOrderDetailPriceSummarySources = ! $hasAdminOrderDetailPriceSummaryFieldSettings ? $priceSummarySources : collect($data['admin_order_detail_price_summary_sources'] ?? [])
             ->mapWithKeys(static fn ($sourceOptionId, $fieldKey): array => [
                 (string) $fieldKey => trim((string) $sourceOptionId) === '' ? null : (int) $sourceOptionId,
             ])
@@ -1367,7 +1419,7 @@ class ProductOptionManagerController extends Controller
                 'notice_text' => trim((string) ($data['notice_text'] ?? '')) ?: null,
                 'complete_head_text' => trim((string) ($data['complete_head_text'] ?? '')) ?: null,
                 ...(isset($data['pdf_price_summary_mode']) ? [
-                    'pdf_price_summary_fields' => $data['pdf_price_summary_mode'] === 'custom'
+                    'pdf_price_summary_fields' => $data['pdf_price_summary_mode'] === 'custom' && !empty($data['pdf_price_summary_field_keys'])
                         ? array_map(static fn (string $key): array => [
                             'key' => $key,
                             'label' => trim((string) ($data['pdf_price_summary_field_labels'][$key] ?? '')),
@@ -1812,6 +1864,18 @@ class ProductOptionManagerController extends Controller
                     ->filter(static fn (int $optionId): bool => $existingOptionIds->contains($optionId))
                     ->values();
 
+                if (!empty($data['save_option_order_defaults'][$groupId])) {
+                    $optionGroup = OptionGroup::query()->findOrFail($groupId);
+                    $optionGroup->new_product_defaults = [
+                        'option_order' => $validOptionIds->all(),
+                        'default_option_ids' => $validOptionIds
+                            ->filter(static fn (int $optionId): bool => array_key_exists('is_default', $data['option_config'][$optionId] ?? []))
+                            ->values()
+                            ->all(),
+                    ];
+                    $optionGroup->save();
+                }
+
                 $assignedItems = ProductOptionGroupItem::query()->where('product_option_group_id', $assignment->id);
                 $previousPreviewLabels = (clone $assignedItems)->pluck('preview_summary_label', 'product_option_id');
                 $assignedItems->delete();
@@ -1821,7 +1885,7 @@ class ProductOptionManagerController extends Controller
                     $quantityRule = $config['quantity_rule'] ?? 'no_limit';
                     $previewLabel = $previewSummaryFieldLabels['option-'.$optionId] ?? $previousPreviewLabels->get($optionId);
 
-                    ProductOptionGroupItem::query()->create([
+                    $savedItem = ProductOptionGroupItem::query()->create([
                         'product_option_group_id' => $assignment->id,
                         'product_option_id' => $optionId,
                         'sort_order' => $optionPosition + 1,
@@ -1875,6 +1939,13 @@ class ProductOptionManagerController extends Controller
                             ? ($adminOrderDetailPriceSummarySources['option-'.$optionId] ?? $optionId)
                             : null,
                     ]);
+                    if (!empty($config['save_as_default'])) {
+                        $option = $savedItem->productOption;
+                        $option->new_product_defaults = $savedItem->only([
+                            'quantity_rule', 'min_qty', 'max_qty', 'exact_qty', 'remark_text',
+                        ]);
+                        $option->save();
+                    }
                 }
             }
 

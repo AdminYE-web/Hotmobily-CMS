@@ -856,6 +856,7 @@ class ProductPageController extends Controller
                     ?? false
                 ),
 
+                ...\App\Support\ImageCampaign::normalize($content),
             ],
 
             'image_detail_pair' => $this->sanitizeImageDetailPair($content),
@@ -1174,6 +1175,7 @@ class ProductPageController extends Controller
             'product_features' => \App\Support\ProductFeaturesContent::normalize($content),
             'product_catalog' => \App\Support\ProductCatalogContent::normalize($content),
             'custom_faq' => \App\Support\CustomFaqContent::normalize($content),
+            'faq_accordion' => \App\Support\FaqAccordionContent::normalize($content),
             'x_posts' => \App\Support\XPostsContent::normalize($content),
             'product_anatomy' => \App\Support\ProductAnatomyContent::normalize($content),
             'gallery_showcase' => \App\Support\GalleryShowcaseContent::normalize($content),

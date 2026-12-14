@@ -50,7 +50,7 @@ class PriceMatrixContent
             'variants.*.rows.*.prices' => ['present', 'array', 'max:20'],
             'variants.*.rows.*.prices.*' => ['nullable', 'regex:/^\d{1,9}(\.\d{1,2})?$/'],
         ];
-        Validator::make($data, $rules)->validate();
+        Validator::make($data, $rules + self::widthRules())->validate();
 
         $clean = [];
         foreach (['title', 'description', 'delivery_label', 'print_label', 'table_title', 'quantity_label', 'actions_label', 'note', 'empty_message'] as $field) {
@@ -63,6 +63,7 @@ class PriceMatrixContent
         foreach (['deliveries', 'prints', 'sizes'] as $field) {
             $clean[$field] = array_values(array_map(fn ($item) => ['id' => $item['id'], 'label' => trim($item['label'])], $data[$field]));
         }
+        self::applyWidths($clean, $data);
         $deliveries = array_column($clean['deliveries'], 'id');
         $prints = array_column($clean['prints'], 'id');
         $sizes = array_column($clean['sizes'], 'id');
@@ -111,6 +112,7 @@ class PriceMatrixContent
             ], $data['variants']);
         }
         foreach ($data['option_groups'] as &$group) {
+            $group['display_type'] ??= 'horizontal';
             if (!in_array($group['default_option'] ?? '', array_column($group['options'], 'id'), true)) {
                 $group['default_option'] = $group['options'][0]['id'];
             }
@@ -128,13 +130,14 @@ class PriceMatrixContent
         }
         $id = ['required', 'string', 'max:80', 'regex:/^[A-Za-z0-9_-]+$/', 'not_in:__proto__,constructor,prototype'];
         $rules += [
-            'tax_display' => ['required', 'in:product,with_tax,without_tax,both'],
+            'tax_display' => ['required', 'in:product,with_tax,without_tax,both,both_yen'],
             'description' => ['nullable', 'string', 'max:50000'],
             'description_format' => ['required', 'in:text,html'],
             'option_groups' => ['present', 'array', 'max:12'],
             'option_groups.*' => ['required', 'array'],
             'option_groups.*.id' => [...$id, 'distinct'],
             'option_groups.*.label' => ['required', 'string', 'max:255'],
+            'option_groups.*.display_type' => ['sometimes', 'required', 'in:horizontal,vertical'],
             'option_groups.*.default_option' => ['nullable', 'string', 'max:80'],
             'option_groups.*.options' => ['required', 'array', 'min:1', 'max:20'],
             'option_groups.*.options.*.id' => $id,
@@ -154,7 +157,7 @@ class PriceMatrixContent
             'variants.*.rows.*.prices_with_tax' => ['sometimes', 'array', 'max:20'],
             'variants.*.rows.*.prices_with_tax.*' => ['nullable', 'regex:/^\d{1,9}(\.\d{1,2})?$/'],
         ];
-        Validator::make($data, $rules)->validate();
+        Validator::make($data, $rules + self::widthRules())->validate();
         $clean = [];
         foreach (['title', 'description', 'table_title', 'quantity_label', 'actions_label', 'note', 'empty_message'] as $field) {
             $clean[$field] = trim($data[$field] ?? '');
@@ -173,10 +176,12 @@ class PriceMatrixContent
             }
             $clean['option_groups'][] = [
                 'id' => $group['id'], 'label' => trim($group['label']), 'options' => $options,
+                'display_type' => $group['display_type'] ?? 'horizontal',
                 'default_option' => in_array($group['default_option'] ?? '', $ids, true) ? $group['default_option'] : $ids[0],
             ];
         }
         $clean['sizes'] = array_values(array_map(fn ($s) => ['id' => $s['id'], 'label' => trim($s['label'])], $data['sizes']));
+        self::applyWidths($clean, $data);
         $clean['variants'] = [];
         $seen = [];
         foreach ($data['variants'] as $variant) {
@@ -234,27 +239,63 @@ class PriceMatrixContent
         return $clean;
     }
 
+    private static function widthRules(): array
+    {
+        $width = ['nullable', 'numeric', 'decimal:0,2', 'between:0.01,100'];
+
+        return ['quantity_width_percent' => $width, 'sizes.*.width_percent' => $width];
+    }
+
+    private static function applyWidths(array &$clean, array $input): void
+    {
+        $quantityWidth = $input['quantity_width_percent'] ?? null;
+        $widths = array_column($input['sizes'], 'width_percent', 'id');
+        $specified = [];
+        if ($quantityWidth !== null && $quantityWidth !== '') {
+            $clean['quantity_width_percent'] = (string) $quantityWidth;
+            $specified[] = $quantityWidth;
+        }
+        foreach ($clean['sizes'] as &$size) {
+            $width = $widths[$size['id']] ?? null;
+            if ($width !== null && $width !== '') {
+                $size['width_percent'] = (string) $width;
+                $specified[] = $width;
+            }
+        }
+        unset($size);
+
+        $total = array_sum(array_map(static fn ($width): int => (int) round($width * 100), $specified));
+        $hasAuto = count($specified) < count($clean['sizes']) + 1;
+        if ($hasAuto ? $total >= 10000 : $total !== 10000) {
+            throw ValidationException::withMessages([
+                'price_matrix.column_widths' => 'Column widths must add up to 100%. Leave a column blank to share the remaining width.',
+            ]);
+        }
+    }
+
     public static function forDisplay(array $input, array $pricing): array
     {
         $matrix = self::withGroups($input);
         $taxDisplay = $matrix['tax_display'] === 'product' ? ($pricing['price_display_type'] ?? 'with_tax') : $matrix['tax_display'];
         $priceField = $taxDisplay === 'without_tax' ? 'unit_price' : 'unit_price_with_tax';
+        $showYen = $taxDisplay === 'both_yen';
+        $showBoth = $taxDisplay === 'both' || $showYen;
         $tiersByRule = array_column($pricing['product_rules'] ?? [], 'tiers', 'id');
 
         foreach ($matrix['variants'] as &$variant) {
             foreach ($variant['rows'] as &$row) {
-                if ($taxDisplay === 'both') {
+                if ($showBoth) {
                     foreach ($row['prices_with_tax'] ?? [] as $size => $withTax) {
                         $row['prices'][$size] = isset($row['prices'][$size])
-                            ? self::twoLinePrice((float) $withTax, (float) $row['prices'][$size])
-                            : CustomTablePrices::formatAmount((float) $withTax);
+                            ? self::twoLinePrice((float) $withTax, (float) $row['prices'][$size], $showYen)
+                            : CustomTablePrices::formatAmount((float) $withTax).($showYen ? '円' : '');
                     }
                 }
                 unset($row['prices_with_tax']);
                 foreach ($variant['price_rules'] ?? [] as $size => $ruleId) {
                     $tier = CustomTablePrices::amountsForQuantity($tiersByRule[$ruleId] ?? [], (int) $row['quantity']);
-                    if ($taxDisplay === 'both' && ! isset($tier['max_quantity']) && isset($tier['unit_price_with_tax'], $tier['unit_price'])) {
-                        $row['prices'][$size] = self::twoLinePrice((float) $tier['unit_price_with_tax'], (float) $tier['unit_price']);
+                    if ($showBoth && ! isset($tier['max_quantity']) && isset($tier['unit_price_with_tax'], $tier['unit_price'])) {
+                        $row['prices'][$size] = self::twoLinePrice((float) $tier['unit_price_with_tax'], (float) $tier['unit_price'], $showYen);
                         continue;
                     }
                     $value = isset($tier['max_quantity']) ? null : ($tier[$priceField] ?? null);
@@ -268,8 +309,9 @@ class PriceMatrixContent
         return $matrix;
     }
 
-    private static function twoLinePrice(float $withTax, float $withoutTax): string
+    private static function twoLinePrice(float $withTax, float $withoutTax, bool $showYen): string
     {
-        return CustomTablePrices::formatAmount($withTax)."\n".CustomTablePrices::formatAmount($withoutTax).'(税抜)';
+        return CustomTablePrices::formatAmount($withTax).($showYen ? '円' : '')."\n"
+            .CustomTablePrices::formatAmount($withoutTax).($showYen ? '円（税抜）' : '(税抜)');
     }
 }
